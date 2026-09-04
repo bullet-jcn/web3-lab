@@ -65,6 +65,7 @@ Milestone 4 对用户属于新的知识领域，已建立独立延后课程 `doc
 - Milestone 4 第六批已建立 Preview/Staging/Production 显式配置和 release preflight：部署环境绑定 HTTPS Origin、不可变 Git SHA、Next deployment ID、强认证密钥、持久化模式、WalletConnect/RPC 与可观测性出口；Staging/Production 缺任一受支持链独立 RPC fallback 会拒绝发布。Next.js 输出 standalone Node 24 容器，liveness 与 readiness 分离，结构化日志携带脱敏环境和 release 身份；发布顺序、expand/contract migration、前一镜像 digest 回滚和显式 legacy-cookie 紧急降级均已文档化。
 - Milestone 4 最终批已建立完整数据生命周期：Migration 把用户关联数据改为可控级联删除，同时保留独立风险历史的 intent 可空关系；保留任务以 30 天清理失效 Session/废弃意图、365 天清理交易与风险历史，并要求预览和精确环境确认。账户删除要求同源、已认证 PostgreSQL Session 和固定确认文字，数据库成功后才清 Cookie、Query cache 与 `web3-lab:*` 本地数据，且明确链上记录不可删除。
 - Milestone 4 最终批已建立备份/恢复与公开运营边界：文档定义 PostgreSQL PITR/快照、15 分钟 RPO、4 小时 RTO、35 天备份保留和季度隔离 Staging restore drill；严格证据解析器要求迁移 checksum、聚合数量、外键、readiness 与销毁全部通过。发布预检要求运营方与支持邮箱，首页公开链接隐私、条款、风险披露和支持页面；真实云备份、法律审查和演练证据仍须外部完成。
+- 上线前修复开发环境 CSP：React/Turbopack 开发调试需要 `eval()`，因此仅当 `NODE_ENV=development` 时向 `script-src` 加入 `'unsafe-eval'`；Production 与 Test CSP 继续禁止它，并由单测固定该安全边界。实际开发服务器响应头已核对，全仓当前 76 个测试文件、449 项测试通过，另有 2 项真实服务集成测试按环境开关跳过。
 
 ## 当前未提交业务文件
 

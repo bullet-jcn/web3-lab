@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import nextConfig, { securityHeaders } from './next.config'
+import nextConfig, { createSecurityHeaders, securityHeaders } from './next.config'
 import { getRpcConnectSources } from './lib/rpc'
 
 describe('security headers', () => {
@@ -25,5 +25,18 @@ describe('security headers', () => {
 
   it('produces a minimal self-hosted runtime artifact', () => {
     expect(nextConfig.output).toBe('standalone')
+  })
+
+  it('allows React debugging eval only in development', () => {
+    const developmentCsp = Object.fromEntries(
+      createSecurityHeaders('development').map(({ key, value }) => [key, value]),
+    )['Content-Security-Policy']
+    const productionCsp = Object.fromEntries(
+      createSecurityHeaders('production').map(({ key, value }) => [key, value]),
+    )['Content-Security-Policy']
+
+    expect(developmentCsp).toContain("script-src 'self' 'unsafe-inline' 'unsafe-eval'")
+    expect(productionCsp).toContain("script-src 'self' 'unsafe-inline'")
+    expect(productionCsp).not.toContain("'unsafe-eval'")
   })
 })
