@@ -15,8 +15,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "web3-lab",
-  description: "SIWE login, EIP-5792 atomic batch transfers, and multi-chain balances built with wagmi/viem.",
+  title: "Web3 Sentinel — Wallet Security Copilot",
+  description: "A non-custodial EVM wallet companion for reviewing assets, permissions, transaction intent, and supported signing risks.",
 };
 
 export default function RootLayout({

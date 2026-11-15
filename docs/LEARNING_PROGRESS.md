@@ -4,7 +4,7 @@
 
 ## 当前目标
 
-Milestone 2 / Batch C、Milestone 3 和 Milestone 4 的本地代码阶段已经完成。按用户决定，学习暂缓但不删除。Milestone 4 已覆盖 PostgreSQL/Redis、认证/Watchlist、RPC resilience、可观测性、依赖/密钥扫描治理、环境/回滚、备份恢复契约、保留/删除规则以及公开隐私/条款/风险/支持边界。下一阶段是 Milestone 5：真实发布验证与全项目退出审计，不把仓库配置冒充成云端证据。
+Milestone 2 / Batch C、Milestone 3 和 Milestone 4 的本地代码阶段已经完成。按用户决定，学习暂缓但不删除。Milestone 5 第一批本地发布验证也已完成：正式产品文案、standalone 产物 E2E、CI 浏览器门禁、依赖升级和有期限的精确安全例外均已落地。下一批处理架构图、数据流和威胁模型；真实钱包、测试网、远端 CI、监控和部署证据仍必须在对应环境产生，不能由本地代码冒充。
 
 Milestone 4 对用户属于新的知识领域，已建立独立延后课程 `docs/learning/MILESTONE_4_COURSE.md`。当前优先完成项目；用户下次要求“学习第四阶段”时从该课程第 1 课开始，用具象场景 → 业界边界 → 项目代码 → 小练习的顺序讲解。远端工作流、Branch Protection、真实恢复演练与告警送达仍需要推送和部署平台证据。
 
@@ -61,16 +61,18 @@ Milestone 4 对用户属于新的知识领域，已建立独立延后课程 `doc
 - Milestone 4 第二批已把 SIWE nonce、Session 和 Watchlist 接入显式 `postgres` 模式：nonce 原子消费，Session 使用 256-bit opaque token 且数据库只存 hash，logout 同时建立 Redis 快速撤销与 PostgreSQL 持久撤销；Watchlist 按 user/chain 存储并在事务 advisory lock 内执行 20 条容量边界。生产未配置模式会拒绝启动相关路径，故障返回 503 而不静默降级。
 - Milestone 4 第三批已建立四条支持链的 RPC Provider Registry：有效 Alchemy、显式独立 fallback 与 Viem chain public emergency provider 按顺序组成有界 fallback；每个 Provider 5 秒 timeout、零同源 retry、全列表只尝试一轮，确定性 revert 不 fallback。新增脱敏 `/api/health/rpc`、10 秒 single-flight cache，并让 CSP 从 Registry 生成无路径/无 key 的 provider origin。
 - Milestone 4 第四批已建立结构化脱敏 Route 日志、服务端 request ID、OpenTelemetry trace/metric 接入和 Next server error hook；日志类型不接受任意 metadata，不记录异常 message/stack、请求体、Cookie、地址、Hash 或 RPC URL。新增 PostgreSQL/Redis/RPC 聚合就绪检查、版本化告警规则与故障 runbook；真实监控平台接收人和告警送达仍需部署环境证据。
-- Milestone 4 第五批已升级存在公告的 Next.js、WalletConnect、Wagmi、Viem 与构建依赖，并用精确 transitive override 消除上游暂未提升的安全版本；当前完整 npm audit 为零。CI 使用 Node 24、不可变 Action SHA、锁文件安装、生产构建、PR Dependency Review 和完整历史 Gitleaks 扫描；Dependabot、安装脚本精确版本许可和供应链处置文档同步落库。
+- Milestone 4 第五批已升级当时存在公告的 Next.js、WalletConnect、Wagmi、Viem 与构建依赖，并用精确 transitive override 消除当时的上游安全版本缺口；该批完成时完整 npm audit 为零。CI 使用 Node 24、不可变 Action SHA、锁文件安装、生产构建、PR Dependency Review 和完整历史 Gitleaks 扫描；Dependabot、安装脚本精确版本许可和供应链处置文档同步落库。
 - Milestone 4 第六批已建立 Preview/Staging/Production 显式配置和 release preflight：部署环境绑定 HTTPS Origin、不可变 Git SHA、Next deployment ID、强认证密钥、持久化模式、WalletConnect/RPC 与可观测性出口；Staging/Production 缺任一受支持链独立 RPC fallback 会拒绝发布。Next.js 输出 standalone Node 24 容器，liveness 与 readiness 分离，结构化日志携带脱敏环境和 release 身份；发布顺序、expand/contract migration、前一镜像 digest 回滚和显式 legacy-cookie 紧急降级均已文档化。
 - Milestone 4 最终批已建立完整数据生命周期：Migration 把用户关联数据改为可控级联删除，同时保留独立风险历史的 intent 可空关系；保留任务以 30 天清理失效 Session/废弃意图、365 天清理交易与风险历史，并要求预览和精确环境确认。账户删除要求同源、已认证 PostgreSQL Session 和固定确认文字，数据库成功后才清 Cookie、Query cache 与 `web3-lab:*` 本地数据，且明确链上记录不可删除。
 - Milestone 4 最终批已建立备份/恢复与公开运营边界：文档定义 PostgreSQL PITR/快照、15 分钟 RPO、4 小时 RTO、35 天备份保留和季度隔离 Staging restore drill；严格证据解析器要求迁移 checksum、聚合数量、外键、readiness 与销毁全部通过。发布预检要求运营方与支持邮箱，首页公开链接隐私、条款、风险披露和支持页面；真实云备份、法律审查和演练证据仍须外部完成。
 - 上线前修复开发环境 CSP：React/Turbopack 开发调试需要 `eval()`，因此仅当 `NODE_ENV=development` 时向 `script-src` 加入 `'unsafe-eval'`；Production 与 Test CSP 继续禁止它，并由单测固定该安全边界。实际开发服务器响应头已核对，全仓当前 76 个测试文件、449 项测试通过，另有 2 项真实服务集成测试按环境开关跳过。
+- Milestone 5 第一批完成本地发布候选验证：产品外壳移除 playground 文案，CI 在 production build 后安装 Chromium 并运行 standalone Playwright smoke；三条 E2E 覆盖 liveness 请求证据、非托管钱包边界以及风险/支持公开页面。依赖升级到 Next.js 16.4.3、React 19.3.1、Wagmi 3.7.9、Viem 2.57.11、Vitest 4.1.12；连接器改用 Wagmi 细粒度导出，避免未使用 Coinbase/x402 模块破坏构建。
+- 新出现的生产依赖告警实际归因到一个根公告 `GHSA-mrhx-c7xc-m3w5`：WalletConnect/Reown 与 Coinbase 仍固定 Zod 3。没有强制覆盖 Zod 4 或采用 npm 建议但违反 Wagmi peer range 的 WalletConnect 降级；审计门禁改为精确匹配 source/advisory/package/severity 的有期限例外，2026-12-04 自动失效，任何新 high/critical 仍会失败。最终本地证据为 77 个测试文件、452 项通过，另有 1 个文件中的 2 项真实服务集成测试显式跳过；TypeScript、ESLint、Diff、两档策略审计、Next.js Webpack production standalone build 与 3 项 Chromium E2E 均通过。
 
 ## 当前未提交业务文件
 
-Milestone 4 第一至六批已提交，最终数据生命周期批次已完成并通过本地退出验证。`docs/PRODUCT_SPEC.md` 与
-`docs/PRODUCTION_ROADMAP.md` 是此前已有的未跟踪产品文档，不属于本批，继续保持未提交。
+Milestone 4 已提交。Milestone 5 第一批本地发布候选改动已完成验证，等待 Review/提交。
+`docs/PRODUCT_SPEC.md` 与 `docs/PRODUCTION_ROADMAP.md` 是此前已有的未跟踪产品文档，继续保持未修改。
 
 ## 最近完成的业务提交
 
@@ -369,7 +371,7 @@ Milestone 4 最终批不把“数据库里有数据”当成“可以无限保�
 
 ## 下一步
 
-Milestone 4 本地代码阶段结束。下一步进入 Milestone 5：先做全项目发布前差距审计，再执行能够在本地完成的发布验证；真实 GitHub workflow、Gitleaks、受保护环境、PostgreSQL/Redis migration、备份恢复、告警送达、DNS/TLS 与钱包测试网交易必须由远端环境产生证据，不在本地伪造。Milestone 2/3/4 的集中学习继续保留到用户要求时再进行。
+Milestone 5 第一批本地发布验证结束。下一步完成架构、数据流与威胁模型文档，并把高风险结论映射到现有代码和发布门禁。之后进入真实环境证据阶段：GitHub workflow/Gitleaks、受保护环境、PostgreSQL/Redis migration、备份恢复、告警送达、DNS/TLS、真实钱包矩阵与 Sepolia 完整写交易必须由对应平台产生，不在本地伪造。Milestone 2/3/4 的集中学习继续保留到用户要求时再进行。
 
 ## 工作约束
 

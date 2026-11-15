@@ -1,6 +1,7 @@
 import { createConfig } from 'wagmi'
 import { mainnet, sepolia } from 'wagmi/chains'
-import { injected, walletConnect } from 'wagmi/connectors'
+import { injected } from 'wagmi/connectors/injected'
+import { walletConnect } from 'wagmi/connectors/walletConnect'
 import { WALLET_CHAINS } from './chains'
 import { createRpcTransport, getRpcProviders } from './rpc'
 import { normalizeWalletConnectProjectId } from './walletConnection'

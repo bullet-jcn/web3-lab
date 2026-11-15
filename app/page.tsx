@@ -46,8 +46,8 @@ export default function Home() {
               <FlaskConical className="size-4.5" />
             </div>
             <div>
-              <p className="font-semibold tracking-tight">web3/lab</p>
-              <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-muted-foreground">Onchain playground</p>
+              <p className="font-semibold tracking-tight">Web3 Sentinel</p>
+              <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-muted-foreground">Wallet Security Copilot</p>
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -61,14 +61,14 @@ export default function Home() {
         <header className="mb-12 grid items-end gap-8 lg:grid-cols-[1fr_auto]">
           <div className="max-w-3xl">
             <div className="mb-5 flex items-center gap-2 font-mono text-xs uppercase tracking-[0.2em] text-emerald-700 dark:text-emerald-300">
-              <Radio className="size-3.5" /> Build · Sign · Ship
+              <Radio className="size-3.5" /> Inspect · Review · Execute
             </div>
             <h1 className="text-balance text-4xl font-semibold leading-[1.05] tracking-[-0.045em] sm:text-6xl lg:text-7xl">
               你的链上能力，
               <span className="bg-gradient-to-r from-emerald-300 via-cyan-300 to-indigo-300 bg-clip-text text-transparent">在一个工作台完成。</span>
             </h1>
             <p className="mt-6 max-w-2xl text-pretty text-base leading-7 text-muted-foreground sm:text-lg">
-              从钱包身份到安全授权，用真实的 EVM 能力验证下一代账户体验。专注实验，也为生产环境做好准备。
+              连接你已有的钱包，在签名前核对链、账户、资产变化与授权风险，并在广播后持续追踪链上结果。
             </p>
           </div>
 
@@ -108,7 +108,7 @@ export default function Home() {
               <Section icon={ArrowLeftRight} eyebrow="EIP-5792" title="原子批量转账" description="一次签名，完成多笔调用。">
                 <BatchedTransferDemo />
               </Section>
-              <Section icon={Send} eyebrow="Transfer" title="发送资产" description="模拟 ERC-20 与原生 ETH 转账。">
+              <Section icon={Send} eyebrow="Transfer" title="发送资产" description="准备、复核并发送 ERC-20 或原生 ETH 转账。">
                 <TokenTransferPanel />
               </Section>
             </div>
@@ -121,7 +121,7 @@ export default function Home() {
               <div className="my-5 h-px bg-foreground/10" />
               <TypedDataInspector />
               <div className="my-5 h-px bg-foreground/10" />
-              <p className="mb-3 text-sm font-medium">测试网授权风险演示</p>
+              <p className="mb-3 text-sm font-medium">测试网授权风险检查</p>
               <ApprovalRiskDemo />
             </Section>
           </div>

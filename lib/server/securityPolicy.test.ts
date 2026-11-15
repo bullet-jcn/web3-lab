@@ -17,7 +17,7 @@ describe("repository security policy", () => {
 
     for (const workflowFile of workflowFiles) {
       const workflow = readFileSync(resolve(workflowDirectory, workflowFile), "utf8");
-      const actionReferences = [...workflow.matchAll(/^\s*- uses:\s+([^\s#]+)/gm)].map(
+      const actionReferences = [...workflow.matchAll(/^\s*(?:-\s*)?uses:\s+([^\s#]+)/gm)].map(
         ([, reference]) => reference,
       );
 
@@ -44,13 +44,13 @@ describe("repository security policy", () => {
     };
 
     expect(packageJson.scripts["security:audit:prod"]).toBe(
-      "npm audit --omit=dev --audit-level=moderate",
+      "node scripts/audit-dependencies.mjs --omit=dev --audit-level=moderate",
     );
     expect(packageJson.scripts["security:audit:all"]).toBe(
-      "npm audit --audit-level=high",
+      "node scripts/audit-dependencies.mjs --audit-level=high",
     );
     expect(Object.keys(packageJson.allowScripts).sort()).toEqual([
-      "@google/genai@2.12.0",
+      "@google/genai@2.31.0",
       "@reown/appkit@1.8.19",
       "fsevents@2.3.3",
       "protobufjs@7.6.5",
