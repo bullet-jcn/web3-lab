@@ -84,6 +84,26 @@ do not disable the job. Scanner findings and uploaded artifacts must not expose 
 
 ## Evidence and limitations
 
+### 2026-11-18 framework patch checkpoint
+
+- Updated pinned `next` and `eslint-config-next` from 16.4.3 to 16.4.6. The resolved lockfile change
+  is limited to the Next package family; wallet SDK versions and audit thresholds are unchanged.
+- The npm registry and GitHub advisories confirmed two moderate Next cache-isolation findings:
+  [GHSA-mfr8-8qww-v76h](https://github.com/advisories/GHSA-mfr8-8qww-v76h) and
+  [GHSA-vc7v-qv4w-wrv8](https://github.com/advisories/GHSA-vc7v-qv4w-wrv8).
+  The selected patch is outside their reported affected ranges. This is not a claim that the app
+  exercised the affected cache APIs or that all dependencies are free of advisories.
+- ESLint, TypeScript, 452 tests (two real-service integration tests skipped), and a Webpack production
+  build passed. The resulting standalone server passed browser checks of the new routes, titles,
+  shared layout retention, dark/light themes, 390px/320px layouts, and the legacy homepage.
+- `security:audit:prod` still fails on high
+  [GHSA-fc5q-39xc-vjpf](https://github.com/advisories/GHSA-fc5q-39xc-vjpf), a picomatch extglob ReDoS
+  advisory covering the installed versions. At this check the advisory lists no patched version.
+  No new exception was added and no gate was weakened. Assess exposure and an upstream fix or
+  reviewed mitigation separately before treating this candidate as release-ready.
+- The existing exact Zod exception remains time bounded to 2026-12-04. No deployment, remote CI,
+  real-wallet flow, database integration run, or production operating claim follows from this batch.
+
 Local commands demonstrate the checked working tree and lockfile. GitHub checks demonstrate the committed
 revision in GitHub's runner environment only after it has been pushed. Branch protection must require both
 `CI / verify` and the Security jobs before this becomes an enforced merge policy.
