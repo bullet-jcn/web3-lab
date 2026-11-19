@@ -15,8 +15,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Web3 Sentinel — Wallet Security Copilot",
-  description: "A non-custodial EVM wallet companion for reviewing assets, permissions, transaction intent, and supported signing risks.",
+  title: "Bullet Portfolio",
+  description: "连接外部钱包，核对账户、网络与支持资产余额的非托管 EVM 工作区。",
 };
 
 export default function RootLayout({

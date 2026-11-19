@@ -24,7 +24,7 @@ function connectorDescription(connector: WalletConnectorSummary): string {
   return '使用浏览器中已安装或已注入的钱包。'
 }
 
-export function WalletConnectPanel() {
+export function WalletConnectPanel({ compact = false }: { compact?: boolean }) {
   const {
     address,
     chain,
@@ -36,12 +36,13 @@ export function WalletConnectPanel() {
   } = useConnection()
   const { mutateAsync: connectAsync } = useConnect()
   const connectors = useConnectors()
-  const { mutate: disconnect, isPending: isDisconnecting } = useDisconnect()
+  const { mutate: disconnect, isPending: isDisconnecting, error: disconnectError } = useDisconnect()
   const { mutate: switchChain, error: switchChainError, isPending: isSwitchingChain } = useSwitchChain()
   const [showWalletSelector, setShowWalletSelector] = useState(false)
   const [connectingConnectorUid, setConnectingConnectorUid] = useState<string | null>(null)
   const [connectionError, setConnectionError] = useState<string | null>(null)
   const hasWalletConnect = connectors.some((connector) => connector.type === 'walletConnect')
+  const visibleConnectors = compact ? connectors.filter((connector) => connector.type === 'injected') : connectors
   const isConnectionBusy = isConnecting || isReconnecting || connectingConnectorUid !== null
 
   async function connectConnector(connector: (typeof connectors)[number]) {
@@ -84,7 +85,7 @@ export function WalletConnectPanel() {
           </div>
         ) : isConnecting ? (
           <Button disabled>连接中…</Button>
-        ) : (
+        ) : !compact ? (
           <Button
             type="button"
             aria-expanded={showWalletSelector}
@@ -94,16 +95,16 @@ export function WalletConnectPanel() {
               setShowWalletSelector((current) => !current)
             }}
           >选择钱包</Button>
-        )}
+        ) : null}
       </div>
 
-      {!isConnected && !isReconnecting && showWalletSelector && (
+      {!isConnected && !isReconnecting && (compact || showWalletSelector) && (
         <div id="wallet-selector" className="space-y-2 rounded-md border border-border p-3" role="region" aria-label="钱包选择">
-          <div>
+          {!compact && <div>
             <p className="text-sm font-medium">选择连接方式</p>
             <p className="text-xs text-muted-foreground">连接只授权读取账户；每笔交易仍需在钱包中单独确认。</p>
-          </div>
-          {connectors.map((connector) => {
+          </div>}
+          {visibleConnectors.map((connector) => {
             const isThisConnectorConnecting = connectingConnectorUid === connector.uid
             const label = connectorLabel(connector)
             return (
@@ -122,7 +123,7 @@ export function WalletConnectPanel() {
               </div>
             )
           })}
-          {!hasWalletConnect && (
+          {!compact && !hasWalletConnect && (
             <div className="space-y-1 rounded-md bg-muted/50 p-2">
               <Button type="button" variant="outline" disabled>WalletConnect（未配置）</Button>
               <p className="text-xs text-muted-foreground">
@@ -130,11 +131,12 @@ export function WalletConnectPanel() {
               </p>
             </div>
           )}
-          {connectors.length === 0 && <p className="text-sm text-destructive">当前没有可用的钱包连接器。</p>}
+          {visibleConnectors.length === 0 && <p className="text-sm text-destructive">未检测到浏览器钱包，请安装或打开钱包后重试。</p>}
         </div>
       )}
 
       {connectionError && <p className="text-sm text-destructive" role="alert">{connectionError}</p>}
+      {disconnectError && <p className="text-sm text-destructive" role="alert">断开连接失败，请重试</p>}
 
       {isConnected && !isReconnecting && (
         <div className="space-y-2 border-t border-gray-200 pt-3 dark:border-neutral-800">
@@ -142,6 +144,7 @@ export function WalletConnectPanel() {
           <div className="flex flex-wrap gap-2">
             <Button
               variant="ghost"
+              hidden={compact}
               onClick={() => switchChain({ chainId: mainnet.id })}
               disabled={isSwitchingChain || chainId === mainnet.id}
             >{isSwitchingChain ? '切换中…' : chainId === mainnet.id ? '当前：Ethereum' : '切换到 Ethereum'}</Button>

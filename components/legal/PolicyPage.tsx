@@ -13,7 +13,7 @@ export function PolicyPage({
   return (
     <main className="mx-auto min-h-screen max-w-3xl px-4 py-10 sm:px-6">
       <Link href="/" className="text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground">
-        返回 Web3 Sentinel
+        返回资产总览
       </Link>
       <header className="mt-8 border-b border-border pb-6">
         <p className="font-mono text-xs uppercase tracking-[0.2em] text-emerald-700 dark:text-emerald-300">

@@ -1,5 +1,17 @@
 const WALLETCONNECT_PLACEHOLDER = 'your-walletconnect-project-id'
 
+export function isWalletConnectionReady(connection: {
+  status: string
+  address?: string
+  chainId?: number
+  connector?: unknown
+}): boolean {
+  return connection.status === 'connected'
+    && !!connection.address
+    && connection.chainId !== undefined
+    && !!connection.connector
+}
+
 export function normalizeWalletConnectProjectId(value: string | undefined): string | null {
   const projectId = value?.trim()
   if (!projectId || projectId === WALLETCONNECT_PLACEHOLDER) return null

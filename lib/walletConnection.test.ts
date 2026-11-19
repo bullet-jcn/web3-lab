@@ -2,7 +2,23 @@ import { describe, expect, it } from 'vitest'
 import {
   getWalletConnectionErrorMessage,
   normalizeWalletConnectProjectId,
+  isWalletConnectionReady,
 } from './walletConnection'
+
+describe('isWalletConnectionReady', () => {
+  const restored = { status: 'connected', address: '0x1111111111111111111111111111111111111111', chainId: 11155111, connector: {} }
+
+  it('requires a completed connection with an account, chain, and connector', () => {
+    expect(isWalletConnectionReady(restored)).toBe(true)
+    expect(isWalletConnectionReady({ ...restored, address: undefined })).toBe(false)
+    expect(isWalletConnectionReady({ ...restored, chainId: undefined })).toBe(false)
+    expect(isWalletConnectionReady({ ...restored, connector: undefined })).toBe(false)
+  })
+
+  it.each(['reconnecting', 'connecting', 'disconnected'])('rejects %s even with cached identity', (status) => {
+    expect(isWalletConnectionReady({ ...restored, status })).toBe(false)
+  })
+})
 
 describe('normalizeWalletConnectProjectId', () => {
   it('accepts a configured public project ID', () => {

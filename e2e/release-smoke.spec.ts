@@ -13,15 +13,16 @@ test.describe('release smoke', () => {
   test('renders the non-custodial product shell and an explicit wallet boundary', async ({ page }) => {
     await page.goto('/')
 
-    await expect(page).toHaveTitle(/Web3 Sentinel/)
-    await expect(page.getByRole('heading', { level: 1 })).toContainText('你的链上能力')
-    await expect(page.getByText('非托管 · 所有交易均由你的钱包确认')).toBeVisible()
+    await expect(page).toHaveURL(/\/portfolio$/)
+    await expect(page).toHaveTitle(/Bullet Portfolio/)
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('资产总览')
+    await expect(page.getByText('非托管 · 测试资产不代表真实资金')).toBeVisible()
 
-    await page.getByRole('button', { name: '选择钱包' }).click()
+    await page.getByRole('button', { name: '连接钱包', exact: true }).click()
 
-    const selector = page.getByRole('region', { name: '钱包选择' })
+    const selector = page.getByRole('dialog', { name: '连接钱包', exact: true })
     await expect(selector).toBeVisible()
-    await expect(selector.getByText('连接只授权读取账户；每笔交易仍需在钱包中单独确认。')).toBeVisible()
+    await expect(selector.getByText('连接用于访问所选账户。签名和转账仍需在钱包中另行确认。')).toBeVisible()
     await expect(selector.getByRole('button', { name: /连接 浏览器扩展钱包/ })).toBeVisible()
   })
 
@@ -33,7 +34,7 @@ test.describe('release smoke', () => {
     await expect(page.getByRole('heading', { level: 1, name: '链上操作风险披露' })).toBeVisible()
     await expect(page.getByText('钱包返回 Hash 只表示已获得广播标识，不表示成功。')).toBeVisible()
 
-    await page.getByRole('link', { name: '返回 Web3 Sentinel' }).click()
+    await page.getByRole('link', { name: '返回资产总览' }).click()
     await page.getByRole('link', { name: '支持' }).click()
     await expect(page).toHaveURL(/\/support$/)
     await expect(page.getByRole('heading', { level: 1, name: '支持与安全事件' })).toBeVisible()

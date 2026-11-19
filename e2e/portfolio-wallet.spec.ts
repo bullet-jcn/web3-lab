@@ -1,0 +1,155 @@
+import { expect, test } from '@playwright/test'
+import { decodeFunctionData, encodeAbiParameters, encodeFunctionResult, multicall3Abi, type Hex } from 'viem'
+
+const ALICE = '0x1111111111111111111111111111111111111111'
+const BOB = '0x2222222222222222222222222222222222222222'
+
+type FixtureWindow = Window & {
+  __portfolioWallet: {
+    setAccount(address: string): void
+    setChain(chainId: string): void
+    rejectConnection: boolean
+    methods: string[]
+  }
+}
+
+test('connects, isolates account and chain data, restores after refresh, and never requests SIWE', async ({ page }) => {
+  const authRequests: string[] = []
+  let failRpc = false
+  page.on('request', request => {
+    const pathname = new URL(request.url()).pathname
+    if (pathname.startsWith('/api/auth/')) authRequests.push(pathname)
+  })
+
+  // A deterministic test provider, not a real wallet or proof of wallet interoperability.
+  await page.addInitScript(({ alice }) => {
+    const listeners = new Map<string, Set<(...args: unknown[]) => void>>()
+    const emit = (event: string, value: unknown) => listeners.get(event)?.forEach(listener => listener(value))
+    const accounts = () => localStorage.getItem('fixture-permission') === 'yes' ? [localStorage.getItem('fixture-account') ?? alice] : []
+    const fixture = {
+      rejectConnection: false,
+      methods: [] as string[],
+      setAccount(address: string) { localStorage.setItem('fixture-account', address); emit('accountsChanged', [address]) },
+      setChain(chainId: string) { localStorage.setItem('fixture-chain', chainId); emit('chainChanged', chainId) },
+    }
+    const provider = {
+      isMetaMask: true,
+      on(event: string, listener: (...args: unknown[]) => void) {
+        if (!listeners.has(event)) listeners.set(event, new Set())
+        listeners.get(event)!.add(listener)
+        return provider
+      },
+      removeListener(event: string, listener: (...args: unknown[]) => void) { listeners.get(event)?.delete(listener); return provider },
+      async request({ method, params }: { method: string; params?: Array<{ chainId?: string }> }) {
+        fixture.methods.push(method)
+        if (['eth_requestAccounts', 'wallet_requestPermissions'].includes(method)) {
+          if (fixture.rejectConnection) throw Object.assign(new Error('User rejected the request'), { code: 4001 })
+          localStorage.setItem('fixture-permission', 'yes')
+          return method === 'eth_requestAccounts' ? accounts() : [{ parentCapability: 'eth_accounts' }]
+        }
+        if (method === 'eth_accounts') return accounts()
+        if (method === 'eth_chainId') return localStorage.getItem('fixture-chain') ?? '0xaa36a7'
+        if (method === 'wallet_getPermissions') return accounts().length ? [{ parentCapability: 'eth_accounts' }] : []
+        if (method === 'wallet_switchEthereumChain') { fixture.setChain(params?.[0]?.chainId ?? '0xaa36a7'); return null }
+        if (method === 'wallet_revokePermissions') { localStorage.removeItem('fixture-permission'); emit('accountsChanged', []); return null }
+        throw Object.assign(new Error('Unsupported fixture method'), { code: 4200 })
+      },
+    }
+    Object.assign(window, { ethereum: provider, __portfolioWallet: fixture })
+    const announce = () => window.dispatchEvent(new CustomEvent('eip6963:announceProvider', {
+      detail: { info: { uuid: '350670db-19fa-4704-a166-e52e178b59d2', name: 'Portfolio Test Wallet', icon: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jFqkAAAAASUVORK5CYII=', rdns: 'dev.bullet.fixture' }, provider },
+    }))
+    window.addEventListener('eip6963:requestProvider', announce)
+    announce()
+  }, { alice: ALICE })
+
+  await page.route('**/*', async route => {
+    const request = route.request()
+    if (request.method() !== 'POST' || new URL(request.url()).hostname === '127.0.0.1') return route.continue()
+    let body: { id: number; method: string; params: unknown[] } | Array<{ id: number; method: string; params: unknown[] }>
+    try { body = request.postDataJSON() } catch { return route.continue() }
+    if (!body || (!Array.isArray(body) && !body.method)) return route.continue()
+    const reply = (call: { id: number; method: string; params: unknown[] }) => {
+      if (failRpc) return { jsonrpc: '2.0', id: call.id, error: { code: -32000, message: 'Fixture RPC unavailable' } }
+      let result: string
+      if (call.method === 'eth_getBalance') result = call.params[0] === ALICE ? `0x${BigInt('2000000000000000000').toString(16)}` : '0x0'
+      else if (call.method === 'eth_call') {
+        const data = (call.params[0] as { data: Hex }).data
+        const read = (data: Hex): Hex => {
+          if (data.startsWith('0x82ad56cb')) {
+            const decoded = decodeFunctionData({ abi: multicall3Abi, data })
+            if (decoded.functionName !== 'aggregate3') throw new Error('Unexpected fixture multicall')
+            return encodeFunctionResult({ abi: multicall3Abi, functionName: 'aggregate3', result: decoded.args[0].map(item => ({ success: true, returnData: read(item.callData) })) })
+          }
+          if (!data.startsWith('0x4d2301cc') && !data.startsWith('0x70a08231')) throw new Error('Unexpected fixture contract read')
+          const alice = data.slice(-40).toLowerCase() === ALICE.slice(2)
+          const value = data.startsWith('0x4d2301cc') ? alice ? BigInt('2000000000000000000') : BigInt(0) : alice ? BigInt(12500000) : BigInt(25000000)
+          return encodeAbiParameters([{ type: 'uint256' }], [value])
+        }
+        result = read(data)
+      } else if (call.method === 'eth_chainId') result = '0xaa36a7'
+      else if (call.method === 'eth_blockNumber') result = '0x10'
+      else return { jsonrpc: '2.0', id: call.id, error: { code: -32601, message: 'Unsupported fixture RPC' } }
+      return { jsonrpc: '2.0', id: call.id, result }
+    }
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(Array.isArray(body) ? body.map(reply) : reply(body)) })
+  })
+
+  await page.goto('/')
+  await expect(page).toHaveURL(/\/portfolio$/)
+  await expect(page.getByRole('link', { name: /工作台|发送|交易记录/ })).toHaveCount(0)
+  await page.getByRole('button', { name: '连接钱包', exact: true }).click()
+  await page.evaluate(() => { (window as unknown as FixtureWindow).__portfolioWallet.rejectConnection = true })
+  await page.getByRole('button', { name: '连接 Portfolio Test Wallet', exact: true }).click()
+  await expect(page.getByRole('alert')).toHaveText('你取消了钱包连接')
+  await expect(page.getByTestId('eth-balance')).toHaveCount(0)
+  await page.evaluate(() => { (window as unknown as FixtureWindow).__portfolioWallet.rejectConnection = false })
+  await page.getByRole('button', { name: '连接 Portfolio Test Wallet', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: '当前钱包', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(page.locator('[data-slot="dialog-content"]')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '管理钱包' })).toBeVisible()
+  await expect(page.getByTestId('eth-balance')).toHaveText('2')
+  await expect(page.getByTestId('usdc-balance')).toHaveText('12.5')
+  await page.screenshot({ path: test.info().outputPath('overview-desktop.png'), fullPage: true })
+
+  await page.evaluate(address => (window as unknown as FixtureWindow).__portfolioWallet.setAccount(address), BOB)
+  await expect(page.getByTestId('eth-balance')).toHaveText('0')
+  await expect(page.getByTestId('usdc-balance')).toHaveText('25')
+  await page.reload()
+  await expect(page.getByRole('button', { name: '管理钱包' })).toBeVisible()
+  await expect(page.getByTestId('usdc-balance')).toHaveText('25')
+
+  await page.evaluate(() => (window as unknown as FixtureWindow).__portfolioWallet.setChain('0x1'))
+  await expect(page.getByRole('status')).toContainText('Ethereum')
+  await expect(page.getByTestId('eth-balance')).toHaveCount(0)
+  await page.getByRole('button', { name: '切换到 Sepolia', exact: true }).click()
+  await expect(page.getByTestId('usdc-balance')).toHaveText('25')
+
+  failRpc = true
+  await page.evaluate(address => (window as unknown as FixtureWindow).__portfolioWallet.setAccount(address), ALICE)
+  // A full reload gives an uncached query, so failure cannot be confused with a cached zero.
+  await page.reload()
+  await expect(page.getByTestId('eth-balance')).toHaveText('—', { timeout: 10_000 })
+  await expect(page.getByTestId('usdc-balance')).toHaveText('—', { timeout: 10_000 })
+  failRpc = false
+  await page.getByRole('button', { name: '重新读取 ETH 余额' }).click()
+  await page.getByRole('button', { name: '重新读取 USDC 余额' }).click()
+  await expect(page.getByTestId('eth-balance')).toHaveText('2')
+  await expect(page.getByTestId('usdc-balance')).toHaveText('12.5')
+
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 })
+    const dimensions = await page.evaluate(() => ({ viewport: innerWidth, content: document.documentElement.scrollWidth }))
+    expect(dimensions.content).toBeLessThanOrEqual(dimensions.viewport)
+    if (width === 390) await page.screenshot({ path: test.info().outputPath('overview-mobile.png'), fullPage: true })
+  }
+  const methods = await page.evaluate(() => (window as unknown as FixtureWindow).__portfolioWallet.methods)
+  expect(methods.some(method => /sign|sendTransaction/.test(method))).toBe(false)
+  expect(authRequests).toEqual([])
+  await page.getByRole('button', { name: '管理钱包' }).click()
+  await page.getByRole('button', { name: '断开连接', exact: true }).click()
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(page.getByRole('button', { name: '连接钱包', exact: true })).toBeVisible()
+  await expect(page.getByTestId('eth-balance')).toHaveCount(0)
+})

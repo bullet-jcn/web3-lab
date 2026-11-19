@@ -102,6 +102,15 @@ describe('WalletConnectPanel', () => {
     expect(screen.getByText(/NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID/)).toBeInTheDocument()
   })
 
+  it('reuses injected connection directly in the compact entry without extra methods or setup details', async () => {
+    render(<WalletConnectPanel compact />)
+    expect(screen.queryByRole('button', { name: '选择钱包' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /WalletConnect/ })).not.toBeInTheDocument()
+    expect(screen.queryByText(/NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID/)).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '连接 浏览器扩展钱包' }))
+    await waitFor(() => expect(mocks.connectAsync).toHaveBeenCalledWith({ connector: expect.objectContaining({ uid: 'injected-uid' }) }))
+  })
+
   it('shows a distinct user-rejection state without claiming connection', async () => {
     mocks.connectAsync.mockRejectedValue(new Error('User rejected the request'))
     render(<WalletConnectPanel />)

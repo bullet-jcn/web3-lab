@@ -3,7 +3,9 @@
 ## Product and collaboration boundary
 
 - Keep this repository. The product scope is an external-wallet EVM DApp: connection/reconnection,
-  asset reads, SIWE, ordinary ETH/ERC-20 transfers, and accurate transaction tracking/recovery.
+  asset reads, ordinary ETH/ERC-20 transfers, and accurate transaction tracking/recovery.
+- Latest approved scope (2026-11-19): minimal overview, global wallet entry and Sepolia ETH/USDC
+  balances only in this batch. SIWE/cloud features are deferred, not a prerequisite or next milestone.
 - The user owns business decisions, architecture trade-offs, acceptance criteria, and learning.
   Codex implements agreed changes, explains important boundaries, reviews, and verifies the result.
   Do not assign routine file creation as the user's learning goal.
@@ -16,19 +18,23 @@
 - Starting commit: `d2119f6` on `feature/multi-chain-data-layer`.
 - The starting branch was two commits ahead of its remote tracking branch. Do not assume `main`
   includes the existing work; do not overwrite/rebase/merge/push the baseline without a concrete task.
-- This bounded layout change uses `feat/portfolio-shell`, branched from the starting commit.
+- P1 used `feat/portfolio-shell`; the current bounded wallet change uses `feat/portfolio-wallet`
+  from shell commit `a56ce8f`.
 - No release tag existed at the start. “V1/V2” currently names product iterations, not released versions.
+- Local annotated tag `checkpoint/wallet-workbench` now points to `d2119f6` for prototype recovery.
+  It is not a released v1 tag. No push or merge has been performed.
 - Prefer small feature branches and reviewed changes. Tags identify accepted release commits. Add
   release/maintenance branches only when the delivery process needs parallel stabilization/support.
 - Existing untracked PRODUCT_SPEC.md and PRODUCTION_ROADMAP.md are outside this change.
 
 ## Route and runtime decisions
 
-- `/` continues to serve the existing workbench while the new product lives under `/portfolio`.
-- New routes: `/portfolio`, `/portfolio/send`, `/portfolio/activity`.
+- `/` now redirects to `/portfolio`; the previous workbench is no longer mounted or linked.
+- Current product route: `/portfolio` only. Unimplemented Send/Activity placeholders were removed.
 - Root `app/layout.tsx` and `app/providers.tsx` remain the common runtime/provider boundary.
 - `app/portfolio/layout.tsx`, page components, and PortfolioShell are Server Components.
-  PortfolioNav is a small Client Component for usePathname; ThemeToggle reuses the existing client UI.
+  PortfolioNav is now a Server Component with one link. PortfolioWalletEntry and PortfolioBalances
+  contain the wallet interaction/queries; ThemeToggle reuses the existing client UI.
 - No duplicate WagmiProvider/QueryClientProvider, wallet state store, or new backend is introduced.
 - Use Grid for the desktop sidebar/content relationship and Flexbox for rows and vertical flow.
   Small screens use a top navigation. Avoid viewport-fixed content heights and page-wide overflow.
@@ -60,12 +66,43 @@ continuing. P0 is accepted and P1 local shell checks are complete. See BULLET_PO
 and BULLET_PORTFOLIO_DESIGN.md. Commit only the scoped changes; no push, merge, release tag or deployment
 is part of this batch.
 
+## Batch 2: minimal overview and global wallet (2026-11-19)
+
+Implemented:
+
+- A compact global wallet dialog reuses WalletConnectPanel and the existing root Wagmi/Query providers.
+  The current UI exposes browser-injected wallet choices only. WalletConnect expansion is deferred.
+- Readiness requires connected status, address, chainId and connector. Cached identities during
+  reconnecting cannot expose old balances or enable queries.
+- Exactly one asset list reads current-account Sepolia ETH and registered USDC, with explicit query
+  account/chain/contract identity, bigint formatting, per-asset errors/retry and truthful zero handling.
+- Wrong chains show the actual wallet network and request a switch; no signatures or auth calls.
+- Removed homepage workbench mounting, workbench jumps, redundant overview cards and inactive routes.
+  Old source, backend routes and saved transaction records are retained; transactions are not yet
+  migrated or observable from the new UI.
+
+Verification: full ESLint, TypeScript, 466 unit/component tests and Webpack production build passed;
+two real PostgreSQL/Redis integration tests remain skipped. Four Playwright tests passed on the
+standalone production artifact, covering rejection, connection, account/chain changes, refresh
+restoration, RPC failure/retry, disconnect, no signing/auth calls, legal/support links and 390/320px
+overflow checks. The fixture handles Viem's aggregate3 read batching with encoded multicall results.
+These are deterministic EIP-1193/EIP-6963 provider and JSON-RPC tests, not actual MetaMask compatibility
+or funds-flow evidence. No real signature, transaction or SIWE verification was performed.
+
+User manual acceptance still needed: connect MetaMask, confirm actual account/network and asset
+balances, switch account/network, refresh and disconnect. No real-money transfer is part of this batch.
+The previous production dependency audit block remains documented in DEPENDENCY_SECURITY.md;
+this batch changes no dependencies and does not authorize deployment.
+
+Learning case: Server layout/navigation composes small Client wallet/query components; wallet
+permissions are independent from server authentication; persisted connection hints are not readiness;
+query identity prevents account leakage; an RPC failure is not a zero balance.
+
 ## Next bounded module
 
-Global wallet entry: agree on connection readiness, reconnecting, disconnect, account/chain changes,
-then reuse and adapt the existing wallet logic. Migrate SIWE as a separate sub-batch, preserving its
-independent session boundary rather than mixing both identity flows in one change.
-Subsequent modules: asset overview; Send intent/preflight/submission; receipt/recovery/activity.
+Discuss and migrate ordinary Send only: draft, Review, preflight and explicit account/chain submission
+binding. Then handle receipt classification and refresh recovery. Do not automatically add SIWE,
+Activity, batch, AI or other business modules.
 
 Known core gaps remain tracked from the read-only audit: explicit account/chain binding, simulation
 completion gating, reverted receipt vs observation errors, and browser-storage failure/expiry.

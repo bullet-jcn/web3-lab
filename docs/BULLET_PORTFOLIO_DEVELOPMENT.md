@@ -1,6 +1,6 @@
 # Bullet Portfolio 开发文档
 
-> 文档版本：0.1 · 2026-11-18 · 产品方向与设计稿已确认；按模块实施和验收。
+> 文档版本：0.2 · 2026-11-19 · 按最新确认的精简范围实施；一次一个业务模块。
 > 本文描述收敛后的目标，不等于现有实现已经满足要求。
 
 ## 1. 产品定义与用户
@@ -17,10 +17,13 @@ Bullet Portfolio 是使用外部钱包的 EVM 资产查看、普通转账与交�
 - 明确支持范围内的 ETH/ERC-20 余额；写操作继续限定 Sepolia ETH 和登记的 USDC。
 - 金额精度、余额、Gas、合约模拟与 Review；实际请求绑定复核过的意图。
 - 用户拒绝、广播、Pending、Receipt、Revert、替换及刷新恢复。
-- SIWE 消息签名与服务端验证；钱包连接与后端 Session 分开表达。
 - 本应用、本设备记录的交易视图；不宣称是地址的全部链上历史。
 
-本轮冻结：批量、Permit2、授权扫描、AI 解释、Swap、跨链、市场发现、DeFi 仓位。
+**当前批仅交付总览、全局钱包入口、Sepolia ETH/USDC 余额。** 不挂载旧工作台，
+不挂载转账、Activity、SIWE 或“尚未开放”的功能入口。转账与追踪按后续批次迁移。
+
+本轮冻结：SIWE/云端收藏、批量、Permit2、授权扫描、AI 解释、Swap、跨链、市场发现、DeFi 仓位。
+保留已有后端代码；仅在将来确有私有云端数据需求时再评估 SIWE，不把它排成强制下一步。
 不生成、接收或保存私钥/助记词，不开发独立钱包或托管账户。
 
 ## 2. 代码与证据基线
@@ -28,12 +31,12 @@ Bullet Portfolio 是使用外部钱包的 EVM 资产查看、普通转账与交�
 | 项目 | 当前事实 | 本次处理 |
 | --- | --- | --- |
 | 原型代码 | `d2119f6`，原分支 `feature/multi-chain-data-layer` | 保留为迁移基线 |
-| 新工作分支 | `feat/portfolio-shell`，从上述提交创建 | 当前仅公共布局与文档 |
-| 正式版本 | 检查时没有 Git Tag，package.json 为 0.1.0 | “旧版/新版”不是已发布 v1/v2 |
-| 旧入口 | `/` 按技术模块展示 | 迁移期间继续作为对照 |
-| 新入口 | `/portfolio`、`/portfolio/send`、`/portfolio/activity` | 暂存未接入业务的页面骨架 |
-| 自动检查 | 全量 ESLint、TypeScript、452 项测试、Webpack 生产构建通过 | 两项真实数据库/Redis 集成测试未运行 |
-| 新页面浏览器检查 | 使用 16.4.6 standalone 产物，三个路由/标题、共享布局保持、深浅主题、390px/320px 与旧首页通过 | 只覆盖公共布局，不含真实钱包与资金流程 |
+| 新工作分支 | P1 为 `feat/portfolio-shell`；本批为 `feat/portfolio-wallet` | 复用共同根布局与 Provider |
+| 版本标记 | `checkpoint/wallet-workbench` 指向 `d2119f6`；package.json 为 0.1.0 | 原型恢复点，不是正式发布 Tag |
+| 默认入口 | `/` 重定向 `/portfolio` | 移除旧工作台挂载与跳转 |
+| 当前产品路由 | 仅 `/portfolio` | 删除未接入的 Send/Activity 占位页 |
+| 自动检查 | ESLint、TypeScript、466 项测试、Webpack 生产构建通过 | 两项真实数据库/Redis 集成测试未运行 |
+| 新页面浏览器检查 | 16.4.6 standalone：4 项 E2E 通过，包含连接拒绝、账户/链变化、刷新、RPC 重试、390px/320px | 使用可控 EIP-1193/EIP-6963 Provider 与 RPC；不是实际钱包兼容性或资金流程证据 |
 | 安全门禁 | Next 安全补丁已升级；生产依赖审计仍被 picomatch 高危公告阻断 | 未添加新豁免，不能据此发布 |
 | 真实资金流程 | 旧文档记录测试覆盖，但缺与当前候选关联的完整真实钱包证据 | 后续按模块补证据 |
 
@@ -44,13 +47,13 @@ Bullet Portfolio 是使用外部钱包的 EVM 资产查看、普通转账与交�
 
 | 页面/入口 | 用户任务 | 数据范围 |
 | --- | --- | --- |
-| Overview | 查看账户、支持资产、进行中操作；进入发送/收款 | 当前账户与清楚标明的网络 |
-| Send | 选择资产、输入、预检、复核、请求钱包、看结果 | 一份明确绑定账户/链的转账意图 |
-| Activity | 找到本应用记录并打开详情 | 当前设备保存的本应用交易；可按账户与链区分 |
-| 全局钱包入口 | 连接/切换/断开；查看独立的 SIWE 状态 | 钱包权限与后端身份分别表达 |
-| 资产详情 | 查看网络、合约、精度、余额；进入发送 | 首期可使用抽屉，不另建一级页面 |
+| Overview（当前） | 查看 ETH/USDC 数量 | 当前账户的 Sepolia 余额 |
+| 全局钱包入口（当前） | 连接、恢复、切换网络、断开 | 所选账户、实际钱包网络；不请求后端登录 |
+| Send（后续） | 输入、预检、复核、请求钱包、看结果 | 一份明确绑定账户/链的转账意图 |
+| 交易追踪（后续） | 恢复并查询本应用交易 | 原账户/原链；独立 Activity 页面暂缓 |
 
-Assets 先作为 Overview 的资产列表，避免空洞的重复页面。Security 的预检内容先进入 Send。
+Assets 作为 Overview 的一份资产列表，不再叠加余额卡、近期操作、资产抽屉或重复入口。
+Security 的预检内容后续进入 Send。
 收款仅指展示/复制当前地址并明确网络，不引入充值托管或支付订单业务。
 
 未读取/读取失败显示“—”或明确错误；成功读取零余额才显示 0。测试币不展示为真实美元资产。
@@ -61,14 +64,14 @@ Assets 先作为 Overview 的资产列表，避免空洞的重复页面。Securi
 ```text
 app/layout.tsx                         Server：根 HTML、字体、全局样式
 └─ app/providers.tsx                   Client：现有主题、Wagmi、Query Provider
-   ├─ app/page.tsx                     旧工作台
+   ├─ app/page.tsx                     Server：重定向 /portfolio
    └─ app/portfolio/layout.tsx         Server：新版共享产品布局
       ├─ PortfolioShell               Server：导航区域、顶部、正文、页脚
-      │  ├─ PortfolioNav              Client：路径高亮
+      │  ├─ PortfolioNav              Server：唯一总览链接
+      │  ├─ PortfolioWalletEntry      Client：Wagmi 状态与钱包弹窗
       │  └─ ThemeToggle               Client：主题交互
-      ├─ page.tsx                     Overview 页面组合
-      ├─ send/page.tsx                Send 页面组合
-      └─ activity/page.tsx            Activity 页面组合
+      └─ page.tsx                     Server：Overview 页面组合
+         └─ PortfolioBalances         Client：当前账户的链上查询
 ```
 
 页面/布局默认 Server Component。`'use client'` 定义客户端模块图的入口；被客户端模块导入的
@@ -80,13 +83,13 @@ Server Component 的实现不作为客户端模块下发，但 HTML、RSC 输出
 预渲染，再由浏览器 hydration，不能把 `'use client'` 理解为“只在浏览器执行”。
 
 本批实际发现并修复了一个 metadata 层级问题：portfolio/layout 的 title.template 仅作用于
-子 route segment，不作用于同层的 portfolio/page。因此 Overview 使用显式完整标题，
-Send/Activity 子路径继续继承模板。浏览器验证同时检查了三条路径的实际标题。
+子 route segment，不作用于同层的 portfolio/page。因此 Overview 使用显式完整标题。
+P1 曾验证三个页面；当前只保留总览，旧的占位子路径已删除。
 
 `app/api/**/route.ts` 是已有后端接口。`api` 是本项目的路径约定；Route Handler 可以放在
 app 的其他路径下，通过导出的 GET/POST 等处理 HTTP 请求。`page.tsx` 单数表示页面入口。
 
-现有 HTTP 接口复用：
+已有 HTTP 接口保留，但当前新版不调用：
 
 | 接口 | 用途 | 约束 |
 | --- | --- | --- |
@@ -95,7 +98,7 @@ app 的其他路径下，通过导出的 GET/POST 等处理 HTTP 请求。`page.
 | GET /api/auth/session | 当前后端身份 | 不缓存私有响应；故障不伪装成未登录 |
 | POST /api/auth/logout | 注销 Session | 与断开钱包是独立动作 |
 
-普通余额查询和转账不要求 SIWE。登录面板放入账户入口，不阻断上述操作。
+普通余额查询和转账不要求 SIWE。当前账户入口只管理钱包连接，不放登录面板。
 数据库、Redis、Cookie secret、模型密钥及后端限流属于 Server 责任；钱包签名仍由外部钱包执行。
 SIWE 正式验收建议复用现有 PostgreSQL/Redis 模式以支持单次 nonce 消费和会话撤销，并完成真实服务验证；
 开发默认 legacy-cookie 模式不视为已经具备相同的防重放保证。后端不可用不应阻断公开链上查询。
@@ -114,7 +117,12 @@ SIWE 正式验收建议复用现有 PostgreSQL/Redis 模式以支持单次 nonce
 当前不引入 Zustand、第二套 QueryClient 或第二套 WagmiProvider。
 只在迁移具体模块时抽离其业务 Hook/纯函数，不先建通用交易框架。
 
-## 6. 转账执行契约
+当前查询以 `status === 'connected'` 且地址、chainId、connector 齐备为就绪条件。
+`reconnecting` 即使带有旧地址也不展示旧余额、不启用查询。ETH 查询显式传地址和 Sepolia
+chainId；USDC 的 chainId、合约、balanceOf 参数共同组成查询身份。错链先请求切换。
+RPC 出错时不把已有缓存当作最新余额展示；单资产显示“—”并可重试，真实零余额才显示 0。
+
+## 6. 后续转账执行契约（当前尚未迁移）
 
 ### Review 最少包含
 
@@ -155,43 +163,43 @@ SIWE 正式验收建议复用现有 PostgreSQL/Redis 模式以支持单次 nonce
 
 ## 7. Git 与渐进迁移
 
-- 保留仓库和共同根布局，在 `/portfolio` 建新入口；旧入口继续用于对照，逐模块迁移。
+- 保留仓库和共同根布局，在 `/portfolio` 逐模块迁移；旧代码通过 checkpoint Tag 对照恢复。
 - 长期目标采用可集成的 main、小范围功能分支、PR、CI、review、合并；一个版本可包含多个 PR。
 - 分支名字按职责描述，如 feat/portfolio-shell、fix/transfer-context；日期不是强制规则。
 - Tag 标识通过验收的发布提交；release 分支只在并行稳定/维护版本确有需要时使用。
 - 当前完整基线尚在旧功能分支，不从不完整的 main 开始重做。先明确基线集成，再做后续常规 PR。
 - 本批相对 `d2119f6` 审查；不擅自推送、合并 main、打正式版本 Tag 或发布。
 - 小提交对应完整可验证的改动。回退使用 revert 等保留历史的方法；线上回滚指向已验证构建产物。
-- 最终入口切换在新版功能验收后单独处理，不能把路由隐藏当作已经移除旧业务或安全隔离。
+- 本次按用户确认先切换默认入口并移除旧页面挂载；保留后端路由、旧模块源码和已保存记录。
+  这不代表旧模块已经迁移，也不构成后端安全隔离；当前页面尚不能提交或追踪交易。
 
 ## 8. 一次一个模块的开发与学习
 
 | 批次 | 具体产出 | 验收重点 | 用户参与的关键判断 |
 | --- | --- | --- | --- |
-| P0 产品/设计评审（现在） | 本文、设计规范、可点击原型 | 范围、入口、数据承诺、关键状态一致 | 服务谁、优先完成哪条任务、哪些功能冻结 |
-| P1 公共布局 | 三个页面、共享导航、响应式 | 导航、共享布局、移动端、主题与可访问性 | Grid/Flex、滚动责任、Server/Client 边界 |
-| P2 全局钱包与 SIWE | 复用连接器/验签，统一就绪态 | 恢复、拒绝、切换、断开、独立 Session | 哪些操作需要签名/登录，身份变化如何处理 |
-| P3 资产总览 | 支持资产的真实数据 | 0/未知/错误分开，查询身份、旧结果隔离 | 数据从哪里来、什么时候可信、范围如何表达 |
-| P4 Send | 草稿、Review、模拟与请求绑定 | 模拟 pending、错链/错账户、迟到响应、拒签 | 复核内容与提交请求如何一致 |
-| P5 追踪与 Activity | Receipt、替换、恢复与有限历史 | revert/未知分开，存储失败、刷新不重发 | 哪些是终态，哪些仍需观察 |
+| P0 产品/设计评审 | 本文、设计规范、原型 | 已确认；后续缩减以 0.2 范围为准 | 服务谁、哪些功能冻结 |
+| P1 公共布局 | 共享布局与响应式 | 已完成；移除后续未接入占位页 | Grid/Flex、Server/Client 边界 |
+| P2 最小总览与钱包（本批） | 钱包入口 + 一份 ETH/USDC 列表 | 恢复、拒绝、切换、断开、0/未知/错误；不调用 SIWE | 连接权限与身份登录的区别；数据何时可信 |
+| P3 Send（下一批） | 草稿、Review、模拟与请求绑定 | 模拟 pending、错链/错账户、迟到响应、拒签 | 复核内容与提交请求如何一致 |
+| P4 追踪与恢复 | Receipt、替换、持久化 | revert/未知分开，存储失败、刷新不重发 | 哪些是终态，哪些仍需观察 |
 
 每批先讨论业务规则与取舍，Codex 完成机械实现；用户负责解释、提出变更、参与排障和验收。
 验证采用与风险匹配的纯函数/组件/浏览器/真实钱包证据，不为简单样式重复写无意义测试。
 通过后更新记录，形成一个可讲述案例并提交，再进入下一批；不依赖旧聊天记忆。
 
-P0 产品方向和可点击原型已确认。P1 公共布局的本地实现与上述生产产物检查完成；余额、
-签名、发送和记录仍明确显示未开放，不拿原型的示意数据填入正式页面。P2 先迁移全局
-钱包连接入口，SIWE 作为独立子批处理，避免一次混改两种身份状态。
+P0/P1 已形成检查点。P2 已完成上述本地自动检查；浏览器使用可控 Provider/RPC。
+仍需由用户手动确认实际 MetaMask 的连接、余额、切换和断开体验。
+下一批仅讨论和迁移 Send，不顺势迁移 SIWE 或恢复批量、AI 等模块。
 
 ## 9. 当前已知缺口与最终收口
 
-当前缺口有实际代码依据：
+以下是尚未迁移的旧转账代码缺口，不是本批已解决的事项：
 
 - TokenTransferPanel 的发送未显式绑定 Review 对应的 account/chainId；恢复就绪门禁不统一。
 - useSimulateContract 仅消费 error，未要求模拟完成并绑定当前意图。
 - Receipt 异常全部被归为观察失败；当前 Wagmi 对 reverted 会抛异常，导致终态分类缺口。
 - localStorage.setItem 在内存追踪建立前执行；异常可能丢失追踪。旧记录 TTL 为 24 小时。
-- 当前组件测试固定模拟账户/链；浏览器 smoke 尚未覆盖完整真实签名、发送与刷新恢复。
+- 新总览浏览器测试已覆盖受控账户/链变化；尚未覆盖完整真实签名、发送与刷新恢复。
 
 达标需有可复现证据：明确支持的钱包与网络，ETH 和 USDC 的真实测试网交易及 Receipt，
 Pending 刷新恢复、账户/链变化、拒签与 RPC 故障、确定失败的受控测试；记录限制与验证环境。
@@ -199,7 +207,8 @@ Pending 刷新恢复、账户/链变化、拒签与 RPC 故障、确定失败的
 
 ## 10. 配套设计
 
-见 [界面与交互规范](BULLET_PORTFOLIO_DESIGN.md)。设计稿里的余额、地址、费用、Hash、结果
+见 [界面与交互规范](BULLET_PORTFOLIO_DESIGN.md)。0.1 原型保留作后续参考，当前以 0.2 缩减说明为准。
+设计稿里的余额、地址、费用、Hash、结果
 全部是标记过的静态/交互示意；不调用钱包、RPC 或真实后端，不是验收证据。
 
 截图保存在 docs/design，分别展示总览、Send Review、Activity 和手机布局。
