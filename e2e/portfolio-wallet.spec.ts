@@ -71,7 +71,7 @@ test('connects, isolates account and chain data, restores after refresh, and nev
     if (!body || (!Array.isArray(body) && !body.method)) return route.continue()
     const reply = (call: { id: number; method: string; params: unknown[] }) => {
       if (failRpc) return { jsonrpc: '2.0', id: call.id, error: { code: -32000, message: 'Fixture RPC unavailable' } }
-      let result: string
+      let result: unknown
       if (call.method === 'eth_getBalance') result = call.params[0] === ALICE ? `0x${BigInt('2000000000000000000').toString(16)}` : '0x0'
       else if (call.method === 'eth_call') {
         const data = (call.params[0] as { data: Hex }).data
@@ -89,6 +89,9 @@ test('connects, isolates account and chain data, restores after refresh, and nev
         result = read(data)
       } else if (call.method === 'eth_chainId') result = '0xaa36a7'
       else if (call.method === 'eth_blockNumber') result = '0x10'
+      else if (call.method === 'eth_estimateGas') result = '0x5208'
+      else if (call.method === 'eth_maxPriorityFeePerGas') result = '0x3b9aca00'
+      else if (call.method === 'eth_getBlockByNumber') result = { baseFeePerGas: '0x3b9aca00', number: '0x10', gasLimit: '0x1c9c380', gasUsed: '0x5208', timestamp: '0x1', transactions: [] }
       else return { jsonrpc: '2.0', id: call.id, error: { code: -32601, message: 'Unsupported fixture RPC' } }
       return { jsonrpc: '2.0', id: call.id, result }
     }
@@ -97,7 +100,7 @@ test('connects, isolates account and chain data, restores after refresh, and nev
 
   await page.goto('/')
   await expect(page).toHaveURL(/\/portfolio$/)
-  await expect(page.getByRole('link', { name: /工作台|发送|交易记录/ })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: /工作台|交易记录/ })).toHaveCount(0)
   await page.getByRole('button', { name: '连接钱包', exact: true }).click()
   await page.evaluate(() => { (window as unknown as FixtureWindow).__portfolioWallet.rejectConnection = true })
   await page.getByRole('button', { name: '连接 Portfolio Test Wallet', exact: true }).click()
@@ -137,6 +140,42 @@ test('connects, isolates account and chain data, restores after refresh, and nev
   await page.getByRole('button', { name: '重新读取 USDC 余额' }).click()
   await expect(page.getByTestId('eth-balance')).toHaveText('2')
   await expect(page.getByTestId('usdc-balance')).toHaveText('12.5')
+
+  await page.getByRole('link', { name: '发送 ETH', exact: true }).click()
+  await expect(page).toHaveTitle('发送 ETH | Bullet Portfolio')
+  await page.getByLabel('收款地址', { exact: true }).fill(BOB)
+  await page.getByLabel('ETH 数量').fill('0.01')
+  await page.getByRole('button', { name: '预览转账', exact: true }).click()
+  const review = page.getByRole('region', { name: '复核 ETH 转账' })
+  await expect(review).toBeVisible()
+  await expect(review).toContainText(ALICE)
+  await expect(review).toContainText('0.01 ETH')
+  expect((await page.evaluate(() => (window as unknown as FixtureWindow).__portfolioWallet.methods)).some(method => /sign|sendTransaction/.test(method))).toBe(false)
+  await page.screenshot({ path: test.info().outputPath('send-desktop.png'), fullPage: true })
+
+  await page.evaluate(address => (window as unknown as FixtureWindow).__portfolioWallet.setAccount(address), BOB)
+  await expect(review).toHaveCount(0)
+  await expect(page.getByLabel('收款地址', { exact: true })).toHaveValue(BOB)
+  await expect(page.getByLabel('ETH 数量')).toHaveValue('0.01')
+  await page.getByRole('button', { name: '预览转账', exact: true }).click()
+  await expect(page.getByRole('form', { name: 'ETH 转账准备' }).getByRole('alert')).toContainText('ETH 余额不足')
+  await page.evaluate(address => (window as unknown as FixtureWindow).__portfolioWallet.setAccount(address), ALICE)
+  await page.evaluate(() => (window as unknown as FixtureWindow).__portfolioWallet.setChain('0x1'))
+  await expect(page.getByRole('status')).toContainText('Ethereum')
+  await page.getByRole('button', { name: '切换到 Sepolia', exact: true }).click()
+  await expect(page.getByLabel('ETH 数量')).toHaveValue('0.01')
+  await expect(review).toHaveCount(0)
+  await page.getByRole('button', { name: '预览转账', exact: true }).click()
+  await expect(review).toBeVisible()
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    if (width === 390) await page.screenshot({ path: test.info().outputPath('send-mobile.png'), fullPage: true })
+  }
+  await page.reload()
+  await expect(page.getByLabel('ETH 数量')).toHaveValue('')
+  await expect(review).toHaveCount(0)
+  await page.getByRole('link', { name: '总览', exact: true }).click()
 
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 844 })

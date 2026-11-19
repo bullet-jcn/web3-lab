@@ -1,0 +1,184 @@
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { parseEther } from 'viem'
+import { NativeTransferPanel } from './NativeTransferPanel'
+
+const ALICE = '0x1111111111111111111111111111111111111111'
+const BOB = '0x2222222222222222222222222222222222222222'
+const RECIPIENT = '0x3333333333333333333333333333333333333333'
+const mocks = vi.hoisted(() => ({
+  connection: { status: 'connected', address: '0x1111111111111111111111111111111111111111', chainId: 11155111, connector: { uid: 'wallet-a' }, chain: { name: 'Sepolia' } },
+  getBalance: vi.fn(), estimateGas: vi.fn(), estimateFeesPerGas: vi.fn(), switchChain: vi.fn(),
+}))
+vi.mock('wagmi', () => ({
+  useConnection: () => mocks.connection,
+  useConfig: () => ({}),
+  usePublicClient: () => ({ getBalance: mocks.getBalance, estimateGas: mocks.estimateGas, estimateFeesPerGas: mocks.estimateFeesPerGas }),
+  useSwitchChain: () => ({ mutate: mocks.switchChain, isPending: false, error: null }),
+}))
+vi.mock('wagmi/actions', () => ({ getConnection: () => mocks.connection }))
+
+function fill(amount = '0.1') {
+  fireEvent.change(screen.getByLabelText('收款地址'), { target: { value: RECIPIENT } })
+  fireEvent.change(screen.getByLabelText('ETH 数量'), { target: { value: amount } })
+}
+function preview() { fireEvent.click(screen.getByRole('button', { name: '预览转账' })) }
+function review() { return screen.getByRole('region', { name: '复核 ETH 转账' }) }
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>(done => { resolve = done })
+  return { promise, resolve }
+}
+
+describe('NativeTransferPanel preparation', () => {
+  beforeEach(() => {
+    vi.resetAllMocks()
+    Object.assign(mocks.connection, { status: 'connected', address: ALICE, chainId: 11155111, connector: { uid: 'wallet-a' }, chain: { name: 'Sepolia' } })
+    mocks.getBalance.mockResolvedValue(parseEther('1'))
+    mocks.estimateGas.mockResolvedValue(BigInt(21000))
+    mocks.estimateFeesPerGas.mockResolvedValue({ maxFeePerGas: BigInt(2000000000) })
+  })
+
+  it.each(['disconnected', 'connecting', 'reconnecting'])('blocks preparation during %s even with a cached address', status => {
+    mocks.connection.status = status
+    render(<NativeTransferPanel />)
+    expect(screen.queryByRole('form')).not.toBeInTheDocument()
+    expect(mocks.getBalance).not.toHaveBeenCalled()
+  })
+
+  it('requires the target chain and requests a wallet switch', () => {
+    Object.assign(mocks.connection, { chainId: 1, chain: { name: 'Ethereum' } })
+    render(<NativeTransferPanel />)
+    expect(screen.queryByRole('form')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '切换到 Sepolia' }))
+    expect(mocks.switchChain).toHaveBeenCalledWith({ chainId: 11155111 })
+    expect(mocks.getBalance).not.toHaveBeenCalled()
+  })
+
+  it('validates address and decimal precision without querying the network', () => {
+    render(<NativeTransferPanel />)
+    preview()
+    expect(screen.getByText('请输入收款地址')).toBeInTheDocument()
+    expect(screen.getByText('请输入 ETH 数量')).toBeInTheDocument()
+    fill('0.0000000000000000001')
+    preview()
+    expect(screen.getByText('请输入最多 18 位小数的正数')).toBeInTheDocument()
+    expect(mocks.getBalance).not.toHaveBeenCalled()
+  })
+
+  it('queries only on preview and reviews the exact account, recipient, integer value and fee budget', async () => {
+    render(<NativeTransferPanel />)
+    fill()
+    expect(mocks.getBalance).not.toHaveBeenCalled()
+    preview()
+    const region = await screen.findByRole('region', { name: '复核 ETH 转账' })
+    expect(within(region).getByText(ALICE)).toBeInTheDocument()
+    expect(within(region).getByText(RECIPIENT)).toBeInTheDocument()
+    expect(within(region).getByText('0.1 ETH')).toBeInTheDocument()
+    expect(within(region).getByText('0.000042 ETH')).toBeInTheDocument()
+    expect(mocks.getBalance).toHaveBeenCalledWith({ address: ALICE })
+    expect(mocks.estimateGas).toHaveBeenCalledWith({ account: ALICE, to: RECIPIENT, value: parseEther('0.1') })
+    expect(mocks.estimateFeesPerGas).toHaveBeenCalledWith({ type: 'eip1559' })
+    expect(screen.queryByRole('button', { name: /确认.*发送|确认.*转账/ })).not.toBeInTheDocument()
+  })
+
+  it.each([parseEther('0.1'), parseEther('0.1') + BigInt(1)])('does not preview when balance %s cannot cover amount plus gas', async balance => {
+    mocks.getBalance.mockResolvedValue(balance)
+    render(<NativeTransferPanel />)
+    fill()
+    preview()
+    expect(await screen.findByRole('alert')).toHaveTextContent('需同时覆盖转账金额和网络费')
+    expect(screen.queryByRole('region', { name: '复核 ETH 转账' })).not.toBeInTheDocument()
+  })
+
+  it.each(['getBalance', 'estimateGas', 'estimateFeesPerGas'] as const)('fails closed on %s errors and permits a fresh attempt', async method => {
+    mocks[method].mockRejectedValueOnce(new Error('private RPC endpoint'))
+    render(<NativeTransferPanel />)
+    fill()
+    preview()
+    expect(await screen.findByRole('alert')).not.toHaveTextContent('private RPC endpoint')
+    expect(screen.queryByRole('region', { name: '复核 ETH 转账' })).not.toBeInTheDocument()
+    preview()
+    await screen.findByRole('region', { name: '复核 ETH 转账' })
+  })
+
+  it('drops a completed review immediately when the amount changes', async () => {
+    render(<NativeTransferPanel />)
+    fill()
+    preview()
+    await screen.findByRole('region', { name: '复核 ETH 转账' })
+    fireEvent.change(screen.getByLabelText('ETH 数量'), { target: { value: '0.2' } })
+    expect(screen.queryByRole('region', { name: '复核 ETH 转账' })).not.toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('ETH 数量'), { target: { value: '0.1' } })
+    expect(screen.queryByRole('region', { name: '复核 ETH 转账' })).not.toBeInTheDocument()
+  })
+
+  it('ignores a late response after the draft changes', async () => {
+    const gas = deferred<bigint>()
+    mocks.estimateGas.mockReturnValueOnce(gas.promise)
+    render(<NativeTransferPanel />)
+    fill()
+    preview()
+    await waitFor(() => expect(mocks.estimateGas).toHaveBeenCalledTimes(1))
+    fireEvent.change(screen.getByLabelText('ETH 数量'), { target: { value: '0.2' } })
+    await act(async () => { gas.resolve(BigInt(21000)) })
+    expect(screen.queryByRole('region', { name: '复核 ETH 转账' })).not.toBeInTheDocument()
+    preview()
+    await screen.findByRole('region', { name: '复核 ETH 转账' })
+    expect(within(review()).getByText('0.2 ETH')).toBeInTheDocument()
+  })
+
+  it('keeps the draft but drops the review on account, connector and chain changes', async () => {
+    const { rerender } = render(<NativeTransferPanel />)
+    fill()
+    preview()
+    await screen.findByRole('region', { name: '复核 ETH 转账' })
+    mocks.connection.address = BOB
+    rerender(<NativeTransferPanel />)
+    expect(screen.getByLabelText('ETH 数量')).toHaveValue('0.1')
+    expect(screen.getByLabelText('收款地址')).toHaveValue(RECIPIENT)
+    expect(screen.queryByRole('region', { name: '复核 ETH 转账' })).not.toBeInTheDocument()
+    preview()
+    await screen.findByRole('region', { name: '复核 ETH 转账' })
+    expect(within(review()).getByText(BOB)).toBeInTheDocument()
+    mocks.connection.connector = { uid: 'wallet-b' }
+    rerender(<NativeTransferPanel />)
+    expect(screen.queryByRole('region', { name: '复核 ETH 转账' })).not.toBeInTheDocument()
+    preview()
+    await screen.findByRole('region', { name: '复核 ETH 转账' })
+    mocks.connection.chainId = 1
+    rerender(<NativeTransferPanel />)
+    expect(screen.queryByRole('form')).not.toBeInTheDocument()
+    mocks.connection.chainId = 11155111
+    rerender(<NativeTransferPanel />)
+    expect(screen.getByLabelText('ETH 数量')).toHaveValue('0.1')
+    expect(screen.queryByRole('region', { name: '复核 ETH 转账' })).not.toBeInTheDocument()
+  })
+
+  it('checks the live SDK account before accepting an asynchronous result', async () => {
+    const balance = deferred<bigint>()
+    mocks.getBalance.mockReturnValueOnce(balance.promise)
+    render(<NativeTransferPanel />)
+    fill()
+    preview()
+    // 模拟钱包状态已变化，但 React 尚未完成该次渲染。
+    mocks.connection.address = BOB
+    await act(async () => { balance.resolve(parseEther('1')) })
+    expect(mocks.estimateGas).not.toHaveBeenCalled()
+    expect(screen.queryByRole('region', { name: '复核 ETH 转账' })).not.toBeInTheDocument()
+  })
+
+  it('does not accept a pending response after unmount or restore a review on remount', async () => {
+    const balance = deferred<bigint>()
+    mocks.getBalance.mockReturnValueOnce(balance.promise)
+    const view = render(<NativeTransferPanel />)
+    fill()
+    preview()
+    view.unmount()
+    await act(async () => { balance.resolve(parseEther('1')) })
+    render(<NativeTransferPanel />)
+    expect(screen.getByLabelText('ETH 数量')).toHaveValue('')
+    expect(screen.queryByRole('region', { name: '复核 ETH 转账' })).not.toBeInTheDocument()
+    expect(mocks.estimateGas).not.toHaveBeenCalled()
+  })
+})

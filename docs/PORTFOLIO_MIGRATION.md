@@ -4,8 +4,9 @@
 
 - Keep this repository. The product scope is an external-wallet EVM DApp: connection/reconnection,
   asset reads, ordinary ETH/ERC-20 transfers, and accurate transaction tracking/recovery.
-- Latest approved scope (2026-11-19): minimal overview, global wallet entry and Sepolia ETH/USDC
-  balances only in this batch. SIWE/cloud features are deferred, not a prerequisite or next milestone.
+- Latest approved scope (2026-11-19): overview, wallet entry and Sepolia ETH/USDC balances, plus
+  ETH preparation/review only. No wallet submission or transaction recovery yet. SIWE/cloud features
+  and ERC-20 sending are deferred, not a prerequisite or next milestone.
 - The user owns business decisions, architecture trade-offs, acceptance criteria, and learning.
   Codex implements agreed changes, explains important boundaries, reviews, and verifies the result.
   Do not assign routine file creation as the user's learning goal.
@@ -18,8 +19,8 @@
 - Starting commit: `d2119f6` on `feature/multi-chain-data-layer`.
 - The starting branch was two commits ahead of its remote tracking branch. Do not assume `main`
   includes the existing work; do not overwrite/rebase/merge/push the baseline without a concrete task.
-- P1 used `feat/portfolio-shell`; the current bounded wallet change uses `feat/portfolio-wallet`
-  from shell commit `a56ce8f`.
+- P1 used `feat/portfolio-shell`, P2 used `feat/portfolio-wallet`; current branch is
+  `feat/eth-transfer-preparation` from `36ca945`.
 - No release tag existed at the start. “V1/V2” currently names product iterations, not released versions.
 - Local annotated tag `checkpoint/wallet-workbench` now points to `d2119f6` for prototype recovery.
   It is not a released v1 tag. No push or merge has been performed.
@@ -30,11 +31,11 @@
 ## Route and runtime decisions
 
 - `/` now redirects to `/portfolio`; the previous workbench is no longer mounted or linked.
-- Current product route: `/portfolio` only. Unimplemented Send/Activity placeholders were removed.
+- Current routes: `/portfolio` and `/portfolio/send` (ETH preparation only). Activity remains absent.
 - Root `app/layout.tsx` and `app/providers.tsx` remain the common runtime/provider boundary.
 - `app/portfolio/layout.tsx`, page components, and PortfolioShell are Server Components.
-  PortfolioNav is now a Server Component with one link. PortfolioWalletEntry and PortfolioBalances
-  contain the wallet interaction/queries; ThemeToggle reuses the existing client UI.
+  PortfolioNav is a small Client Component for two-route highlighting. PortfolioWalletEntry,
+  PortfolioBalances and NativeTransferPanel contain interaction/queries; ThemeToggle reuses existing UI.
 - No duplicate WagmiProvider/QueryClientProvider, wallet state store, or new backend is introduced.
 - Use Grid for the desktop sidebar/content relationship and Flexbox for rows and vertical flow.
   Small screens use a top navigation. Avoid viewport-fixed content heights and page-wide overflow.
@@ -100,12 +101,52 @@ query identity prevents account leakage; an RPC failure is not a zero balance.
 
 ## Next bounded module
 
-Discuss and migrate ordinary Send only: draft, Review, preflight and explicit account/chain submission
-binding. Then handle receipt classification and refresh recovery. Do not automatically add SIWE,
+ETH preparation is implemented. Next add explicit account/chain wallet submission, then receipt
+classification and refresh recovery. Do not automatically add ERC-20 sending, SIWE,
 Activity, batch, AI or other business modules.
 
 Known core gaps remain tracked from the read-only audit: explicit account/chain binding, simulation
 completion gating, reverted receipt vs observation errors, and browser-storage failure/expiry.
+
+## P3a: ETH transfer preparation and source cleanup (2026-11-19)
+
+User scope: ETH only now; keep reusable ERC-20 parsing/asset definitions for later. Delete the old
+mixed workbench and unused transfer additions rather than leave commented UI. Work is on
+`feat/eth-transfer-preparation`, based on `36ca945`.
+
+- Added `/portfolio/send` and one compact NativeTransferPanel, reusing the root providers, amount/
+  recipient parsers, bigint budget helper and immutable Review factory. Native Review now explicitly
+  includes account, chain, gas and maxFeePerGas alongside recipient/value.
+- Preview triggers getBalance, estimateGas and estimateFeesPerGas on the Sepolia Public Client.
+  This is a user-triggered workflow, not another global state store. No signing/submission API is used.
+- Parent state owns the draft. A keyed form owns its preparation: account/chain/connector changes
+  discard preparation while retaining the draft. Input changes/unmount invalidate a request counter;
+  RPC completion checks the current SDK connection too, rejecting stale results before React catches up.
+- Refresh remounts an empty draft/preparation. No stored Review is trusted or automatically reused.
+- Removed the 902-line TokenTransferPanel and its old tests, BatchedTransferDemo, EIP-5792 reducer,
+  pending-batch storage and their dedicated tests. Removed transfer ENS, clipboard, address-book UI/
+  storage/tests and the unused native Max calculation. Other backend/security modules were not changed.
+  Existing local browser records are not cleared. Historical source remains under the checkpoint tag.
+- Next: ETH wallet submission, then receipt/recovery. The funds flow is not complete in this batch.
+
+Hash/marker design for the next batch: one record changes from awaiting-wallet (request issued,
+no reliable hash yet) to submitted (hash saved), then confirmed/reverted after a receipt. When both
+marker and hash exist, restore observation of submitted, never re-request a wallet signature.
+Observation errors keep the submitted record. These stages are design only in this preparation batch.
+
+Industry references: MetaMask's [send flow](https://support.metamask.com/manage-crypto/move-crypto/send/how-to-send-tokens-from-your-metamask-wallet/),
+Viem's [estimateGas](https://viem.sh/docs/actions/public/estimateGas) and
+[fee estimation](https://viem.sh/docs/actions/public/estimateFeesPerGas). Preview/confirmation is a
+common interaction; the Review type, request counter and component boundary are this project's choices.
+
+Verification: ESLint, TypeScript, 395 unit/component tests and Webpack production build passed;
+two real-service integration tests remain skipped. Four Playwright tests passed on the standalone
+artifact, including ETH Review creation, insufficient balance, account/chain changes retaining drafts
+and dropping Review, refresh discarding draft/Review, no signing/submission/auth requests, and desktop/
+390px/320px layout checks. Desktop and mobile screenshots were visually inspected. Browser evidence
+uses controlled wallet/RPC fixtures, not a real MetaMask transfer. Test count declined because deleted
+feature suites were removed; this does not claim complete funds-flow verification. The existing Viem/
+Ox Tempo Webpack warning remains. No dependencies, environment settings or release gates changed.
 
 ## 学习协作约定与连接状态索引（2026-11-19）
 

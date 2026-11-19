@@ -1,10 +1,15 @@
 # web3-lab
 
-A production-oriented Next.js + wagmi/viem wallet companion: Sign-In with Ethereum, revocable sessions, a database-backed watchlist, transaction-safety workflows, and EIP-5792 atomic batching with an honest non-atomic fallback.
+Bullet Portfolio is an external-wallet EVM DApp built with Next.js and wagmi/viem. The current UI provides wallet connection, Sepolia ETH/USDC balances, and ETH transfer preparation/review. Wallet submission and receipt recovery are not yet migrated.
 
-基于 Next.js + wagmi/viem 构建的生产导向钱包伴侣：包含 SIWE 登录、可撤销会话、数据库关注列表、交易安全流程，以及带诚实非原子降级的 EIP-5792 原子批量调用。
+当前入口为 `/portfolio`；`/portfolio/send` 仅准备和复核 ETH 转账，不会请求签名或发送交易。
+旧转账工作台、原子/顺序批量、ENS、地址簿和剪贴板辅助代码已删除，ERC-20 基础解析与资产配置保留。
+实际迁移状态见 [开发文档](docs/BULLET_PORTFOLIO_DEVELOPMENT.md) 和 [迁移检查点](docs/PORTFOLIO_MIGRATION.md)。
 
-## Features 功能
+## Prototype history 原型历史能力
+
+以下列表与旧设计取舍记录原型曾实现的内容，不是当前页面的功能或验收清单。
+部分旧功能已删除，其余未挂载；恢复原型可参考 `checkpoint/wallet-workbench`。
 
 - **Wallet selection / multi-chain balances** — explicit injected-wallet or WalletConnect selection, honest connecting/reconnecting/rejection states, Sepolia + Ethereum mainnet switching, and per-chain balances via `useQueries`. WalletConnect is registered only when a public Reown project ID is configured.
   钱包选择与多链余额——明确选择浏览器钱包或 WalletConnect，区分连接中、恢复中和拒绝状态；支持 Sepolia / Ethereum 切链，并用 `useQueries` 并行查询每条链。只有配置公开的 Reown project ID 后才注册 WalletConnect。
@@ -51,7 +56,8 @@ components/
   auth/SignInWithEthereum.tsx        # 登录/登出 UI
   watchlist/WatchlistPanel.tsx       # 关注列表 UI
   wallet/{WalletConnectPanel,MultiChainBalances}.tsx
-  token/{TokenTransferPanel,BatchedTransferDemo,ApprovalRiskDemo}.tsx
+  portfolio/{PortfolioShell,PortfolioWalletEntry,PortfolioBalances,NativeTransferPanel}.tsx
+  token/ApprovalRiskDemo.tsx                     # 未挂载的旧授权示例
   ui/{Button,Section,Modal,AssetCard}.tsx         # 通用展示层，不含业务 hook
 
 lib/
@@ -64,7 +70,7 @@ lib/
     useSiwe.ts / useSession.ts / useLogout.ts / useWatchlist.ts
     useMultiChainBalance.ts
   chains.ts / rpc.ts / viemClient.ts / wagmiConfig.ts
-  eip5792.ts           # 原子批量能力判断的归约函数
+  nativeTransferInput.ts / nativeTransferBudget.ts / transferReview.ts
   riskCheck.ts         # 确定性风险检测规则（纯函数，AI 不参与判断）
   walletConnection.ts  # WalletConnect 配置边界与连接错误归约
   errors.ts / constants.ts / format.ts

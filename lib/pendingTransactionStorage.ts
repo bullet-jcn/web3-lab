@@ -7,7 +7,6 @@ export type PendingTransactionKind =
   | 'erc20-transfer'
   | 'native-transfer'
   | 'approval'
-  | 'atomic-batch'
 
 export interface PendingTransactionRecord {
   version: typeof STORAGE_VERSION

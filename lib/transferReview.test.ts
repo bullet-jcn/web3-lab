@@ -5,6 +5,9 @@ describe('createTransferReview', () => {
   it('creates an immutable snapshot of the exact wallet payload', () => {
     const review = createTransferReview({
       kind: 'native' as const,
+      account: '0x1111111111111111111111111111111111111111',
+      gas: BigInt(21000),
+      maxFeePerGas: BigInt(2000000000),
       contextKey: '11155111:0xabc',
       chainId: 11155111,
       chainName: 'Ethereum Sepolia',

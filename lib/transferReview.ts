@@ -11,6 +11,9 @@ interface ReviewBase {
 
 export interface NativeTransferReview extends ReviewBase {
   readonly kind: 'native'
+  readonly account: Address
+  readonly gas: bigint
+  readonly maxFeePerGas: bigint
   readonly symbol: string
   readonly value: bigint
   readonly balance: bigint
