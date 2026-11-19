@@ -19,7 +19,10 @@ export function NativeTransferPanel() {
   const connection = useConnection()
   const { mutate: switchChain, isPending: switching, error: switchError } = useSwitchChain()
   // 草稿归共享布局所有；离开 Send 仍保留，预检与 Review 则随表单卸载而丢弃。
-  const { draft, setDraft } = useTransferDraft()
+  const { draft, setDraft, submission } = useTransferDraft()
+
+  // 有原操作时只展示其状态与恢复入口，避免把当前账户的新表单混在原交易下面。
+  if (submission.operation) return null
 
   if (!isWalletConnectionReady(connection) || !connection.address || !connection.connector) {
     return <p role="status" className="rounded-2xl border p-5 text-sm text-muted-foreground">{connection.status === 'reconnecting' || connection.status === 'connecting' ? '等待钱包连接完成后准备转账。' : '请先使用右上角连接钱包。'}</p>

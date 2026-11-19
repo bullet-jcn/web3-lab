@@ -22,7 +22,8 @@ const review = createTransferReview({
   chainName: 'Sepolia', recipient: RECIPIENT, value: parseEther('0.1'), displayAmount: '0.1', symbol: 'ETH',
   balance: parseEther('1'), gas: BigInt(21000), maxFeePerGas: BigInt(2000000000), maxPriorityFeePerGas: BigInt(1000000000), gasCostLimit: BigInt(42000000000000),
 })
-const submitted: NativeTransferOperation = { version: 1, id: 'operation-1', account: ACCOUNT, chainId: 11155111, recipient: RECIPIENT, value: parseEther('0.1').toString(), createdAt: 1000, stage: 'submitted', hash: HASH }
+const awaiting: NativeTransferOperation = { version: 1, id: 'operation-1', account: ACCOUNT, chainId: 11155111, recipient: RECIPIENT, value: parseEther('0.1').toString(), createdAt: 1000, stage: 'awaiting-wallet' }
+const submitted: NativeTransferOperation = { ...awaiting, stage: 'submitted', hash: HASH }
 async function setup() {
   const view = renderHook(useNativeTransferOperation)
   await waitFor(() => expect(view.result.current.loaded).toBe(true))
@@ -37,7 +38,7 @@ describe('ETH submission and receipt checks', () => {
     mocks.estimateGas.mockResolvedValue(BigInt(21000))
     mocks.estimateFeesPerGas.mockResolvedValue({ maxFeePerGas: BigInt(2000000000), maxPriorityFeePerGas: BigInt(1000000000) })
     mocks.sendTransaction.mockResolvedValue(HASH)
-    mocks.getTransaction.mockResolvedValue({ from: ACCOUNT, to: RECIPIENT, value: parseEther('0.1') })
+    mocks.getTransaction.mockResolvedValue({ hash: HASH, from: ACCOUNT, to: RECIPIENT, value: parseEther('0.1') })
     mocks.getTransactionReceipt.mockResolvedValue({ status: 'success', transactionHash: HASH })
   })
 
@@ -144,5 +145,43 @@ describe('ETH submission and receipt checks', () => {
     const second = renderHook(useNativeTransferOperation)
     await waitFor(() => expect(second.result.current.notice).toContain('无法读取交易记录'))
     expect(second.result.current.loaded).toBe(false)
+  })
+
+  it('recovers a hash after refresh without sending again, even before a receipt exists', async () => {
+    writeNativeTransferOperation(window.localStorage, awaiting)
+    mocks.connection.address = RECIPIENT; mocks.connection.chainId = 1
+    mocks.getTransactionReceipt.mockRejectedValueOnce(new TransactionReceiptNotFoundError({ hash: HASH }))
+    const { result } = await setup()
+    await act(async () => { await result.current.checkReceipt('invalid') })
+    expect(mocks.getTransaction).not.toHaveBeenCalled()
+    await act(async () => { await result.current.checkReceipt(HASH) })
+    expect(readNativeTransferOperation(window.localStorage)).toMatchObject({ stage: 'submitted', hash: HASH, account: ACCOUNT, chainId: 11155111 })
+    expect(result.current.notice).toContain('尚未取得回执')
+    await act(async () => { await result.current.checkReceipt() })
+    expect(result.current.operation?.stage).toBe('confirmed')
+    expect(mocks.sendTransaction).not.toHaveBeenCalled()
+  })
+
+  it('does not attach a hash whose transaction does not match the saved recipient', async () => {
+    writeNativeTransferOperation(window.localStorage, awaiting)
+    mocks.getTransaction.mockResolvedValue({ hash: HASH, from: ACCOUNT, to: ACCOUNT, value: parseEther('0.1') })
+    const { result } = await setup()
+    await act(async () => { await result.current.checkReceipt(HASH) })
+    expect(result.current.operation?.stage).toBe('awaiting-wallet')
+    expect(mocks.getTransactionReceipt).not.toHaveBeenCalled()
+    expect(result.current.notice).toContain('不一致')
+  })
+
+  it('can remove an unresolved local marker without a wallet request, but not a submitted hash', async () => {
+    writeNativeTransferOperation(window.localStorage, awaiting)
+    const first = await setup()
+    act(() => { first.result.current.discardUnresolved() })
+    expect(readNativeTransferOperation(window.localStorage)).toBeNull()
+    first.unmount()
+    writeNativeTransferOperation(window.localStorage, submitted)
+    const second = await setup()
+    act(() => { second.result.current.discardUnresolved() })
+    expect(second.result.current.operation?.stage).toBe('submitted')
+    expect(mocks.sendTransaction).not.toHaveBeenCalled()
   })
 })

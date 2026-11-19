@@ -4,6 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseEther } from 'viem'
 import { NativeTransferPanel } from './NativeTransferPanel'
 import { TransferDraftProvider } from './TransferDraftProvider'
+import { NativeTransferStatus } from './NativeTransferStatus'
+import { readNativeTransferOperation, writeNativeTransferOperation } from '@/lib/nativeTransferOperationStorage'
 
 const ALICE = '0x1111111111111111111111111111111111111111'
 const BOB = '0x2222222222222222222222222222222222222222'
@@ -197,5 +199,23 @@ describe('NativeTransferPanel preparation', () => {
     expect(screen.getByLabelText('收款地址')).toHaveValue(RECIPIENT)
     expect(screen.getByLabelText('ETH 数量')).toHaveValue('0.1')
     expect(screen.queryByRole('region', { name: '复核 ETH 转账' })).not.toBeInTheDocument()
+  })
+
+  it('shows recovery instead of a misleading disabled new form, and requires confirmation before clearing', async () => {
+    writeNativeTransferOperation(window.localStorage, { version: 1, id: 'interrupted-send', stage: 'awaiting-wallet', account: ALICE, recipient: RECIPIENT, chainId: 11155111, value: '100000000000000000', createdAt: 1000 })
+    mocks.connection.address = RECIPIENT
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    renderView(<TransferDraftProvider><NativeTransferStatus /><NativeTransferPanel /></TransferDraftProvider>)
+    expect(await screen.findByText(`原交易付款账户：${ALICE}`)).toBeInTheDocument()
+    expect(screen.getByText(`原交易收款地址：${RECIPIENT}`)).toBeInTheDocument()
+    expect(screen.getByLabelText('本次交易 Hash')).toBeInTheDocument()
+    expect(screen.queryByRole('form', { name: 'ETH 转账准备' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '已核对钱包，清除本地记录' }))
+    expect(readNativeTransferOperation(window.localStorage)).not.toBeNull()
+    confirm.mockReturnValue(true)
+    fireEvent.click(screen.getByRole('button', { name: '已核对钱包，清除本地记录' }))
+    expect(await screen.findByRole('form', { name: 'ETH 转账准备' })).toBeInTheDocument()
+    expect(readNativeTransferOperation(window.localStorage)).toBeNull()
+    confirm.mockRestore()
   })
 })

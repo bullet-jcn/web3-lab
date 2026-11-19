@@ -103,31 +103,44 @@ export function useNativeTransferOperation() {
     finally { lock.current = false; setBusy(false) }
   }
 
-  async function checkReceipt() {
+  async function checkReceipt(recoveryHash?: string) {
     const item = current.current
-    if (lock.current || !client || !item || item.stage === 'awaiting-wallet') return
+    if (lock.current || !client || !item) return
+    const hash = item.stage === 'awaiting-wallet' ? recoveryHash?.trim() : item.hash
+    if (!hash || !isHash(hash)) { setNotice('请输入钱包活动中本次交易的完整 Hash。'); return }
     lock.current = true; setBusy(true); setNotice(null)
+    let persistenceFailed = false
     try {
-      const [transaction, receipt] = await Promise.all([
-        client.getTransaction({ hash: item.hash }), client.getTransactionReceipt({ hash: item.hash }),
-      ])
+      const transaction = await client.getTransaction({ hash })
       if (transaction.from.toLowerCase() !== item.account.toLowerCase()
         || transaction.to?.toLowerCase() !== item.recipient.toLowerCase() || transaction.value !== BigInt(item.value)
-        || receipt.transactionHash.toLowerCase() !== item.hash.toLowerCase()
-        || !['success', 'reverted'].includes(receipt.status)) {
+        || transaction.hash.toLowerCase() !== hash.toLowerCase()) {
         setNotice('链上交易与本地记录不一致，请通过钱包核对。'); return
       }
-      save({ ...item, stage: receipt.status === 'success' ? 'confirmed' : 'reverted' })
+      // 用户手工指定本次 Hash；先核对原账户/收款人/金额，再保存，未出回执也能继续追踪。
+      const tracked = { ...item, stage: 'submitted' as const, hash }
+      persistenceFailed = !save(tracked)
+      const receipt = await client.getTransactionReceipt({ hash })
+      if (receipt.transactionHash.toLowerCase() !== hash.toLowerCase() || !['success', 'reverted'].includes(receipt.status)) {
+        setNotice('回执暂时无法核实，交易 Hash 已保留，请重试。'); return
+      }
+      if (save({ ...tracked, stage: receipt.status === 'success' ? 'confirmed' : 'reverted' })) setNotice(null)
     } catch (error) {
-      setNotice(error instanceof TransactionReceiptNotFoundError ? '尚未取得回执，请稍后重新查询。' : '暂时无法查询链上结果，交易记录已保留，请重试。')
+      const message = error instanceof TransactionReceiptNotFoundError ? '尚未取得回执，请稍后重新查询。' : '暂时无法查询链上结果，交易记录已保留，请重试。'
+      setNotice((persistenceFailed ? 'Hash 保存失败，请先自行记录。' : '') + message)
     } finally { lock.current = false; setBusy(false) }
   }
 
-  function finish() {
-    if (!lock.current && current.current && ['confirmed', 'reverted'].includes(current.current.stage)) {
-      try { writeNativeTransferOperation(window.localStorage, null); current.current = null; setOperation(null); setNotice(null) }
-      catch { setNotice('无法清理已完成记录，请检查浏览器存储后重试。') }
-    }
+  function clearRecord() {
+    try { writeNativeTransferOperation(window.localStorage, null); current.current = null; setOperation(null); setNotice(null) }
+    catch { setNotice('无法清理本地记录，请检查浏览器存储后重试。') }
   }
-  return { operation, loaded, busy, notice, submit, checkReceipt, finish }
+  function finish() {
+    if (!lock.current && current.current && ['confirmed', 'reverted'].includes(current.current.stage)) clearRecord()
+  }
+  function discardUnresolved() {
+    // 仅供用户核对钱包并显式确认后使用；这是删除本地记录，不是链上取消。
+    if (!lock.current && current.current?.stage === 'awaiting-wallet') clearRecord()
+  }
+  return { operation, loaded, busy, notice, submit, checkReceipt, finish, discardUnresolved }
 }

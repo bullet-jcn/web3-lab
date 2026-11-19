@@ -105,8 +105,8 @@ test('connects, isolates account and chain data, restores after refresh, and nev
       else if (call.method === 'eth_estimateGas') result = '0x5208'
       else if (call.method === 'eth_maxPriorityFeePerGas') result = '0x3b9aca00'
       else if (call.method === 'eth_getBlockByNumber') result = { baseFeePerGas: '0x3b9aca00', number: '0x10', gasLimit: '0x1c9c380', gasUsed: '0x5208', timestamp: '0x1', transactions: [] }
-      else if (call.method === 'eth_getTransactionByHash') result = { hash: `0x${'a'.repeat(64)}`, from: ALICE, to: BOB, value: `0x${BigInt('10000000000000000').toString(16)}`, nonce: '0x0', gas: '0x5208', input: '0x', type: '0x2', blockNumber: '0x10', transactionIndex: '0x0' }
-      else if (call.method === 'eth_getTransactionReceipt') result = { transactionHash: `0x${'a'.repeat(64)}`, from: ALICE, to: BOB, status: '0x1', blockNumber: '0x10', transactionIndex: '0x0', gasUsed: '0x5208', cumulativeGasUsed: '0x5208', effectiveGasPrice: '0x77359400', logs: [], type: '0x2' }
+      else if (call.method === 'eth_getTransactionByHash') result = { hash: call.params[0], from: ALICE, to: BOB, value: `0x${BigInt('10000000000000000').toString(16)}`, nonce: '0x0', gas: '0x5208', input: '0x', type: '0x2', blockNumber: '0x10', transactionIndex: '0x0' }
+      else if (call.method === 'eth_getTransactionReceipt') result = { transactionHash: call.params[0], from: ALICE, to: BOB, status: '0x1', blockNumber: '0x10', transactionIndex: '0x0', gasUsed: '0x5208', cumulativeGasUsed: '0x5208', effectiveGasPrice: '0x77359400', logs: [], type: '0x2' }
       else return { jsonrpc: '2.0', id: call.id, error: { code: -32601, message: 'Unsupported fixture RPC' } }
       return { jsonrpc: '2.0', id: call.id, result }
     }
@@ -233,6 +233,25 @@ test('connects, isolates account and chain data, restores after refresh, and nev
   await expect(status).toContainText('链上执行成功')
   await page.getByRole('button', { name: '开始新的转账' }).click()
   await expect(status).toHaveCount(0)
+  // 回归：钱包请求已发出但 Hash 尚未返回时立即刷新，不得永久锁死或自动重发。
+  await page.evaluate(() => {
+    const wallet = (window as unknown as FixtureWindow).__portfolioWallet
+    wallet.setAccount('0x1111111111111111111111111111111111111111'); wallet.setChain('0xaa36a7'); wallet.holdSend = true
+  })
+  await page.getByLabel('收款地址', { exact: true }).fill(BOB)
+  await page.getByLabel('ETH 数量').fill('0.01')
+  await page.getByRole('button', { name: '预览转账', exact: true }).click()
+  await page.getByRole('button', { name: '确认并请求钱包' }).click()
+  await expect(status).toContainText('等待钱包确认')
+  await page.reload()
+  await expect(status).toContainText('提交结果待核对')
+  await expect(page.getByRole('form', { name: 'ETH 转账准备' })).toHaveCount(0)
+  await page.getByLabel('本次交易 Hash', { exact: true }).fill(`0x${'b'.repeat(64)}`)
+  await page.getByRole('button', { name: '核对并恢复查询' }).click()
+  await expect(status).toContainText('链上执行成功')
+  expect((await page.evaluate(() => (window as unknown as FixtureWindow).__portfolioWallet.methods)).filter(method => method === 'eth_sendTransaction')).toHaveLength(0)
+  await page.getByRole('button', { name: '开始新的转账' }).click()
+  await expect(page.getByRole('form', { name: 'ETH 转账准备' })).toBeVisible()
   expect(authRequests).toEqual([])
   await page.getByRole('button', { name: '管理钱包' }).click()
   await page.getByRole('button', { name: '断开连接', exact: true }).click()

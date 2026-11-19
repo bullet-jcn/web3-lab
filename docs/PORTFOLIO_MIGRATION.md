@@ -179,6 +179,23 @@ Ox Tempo Webpack warning remains. No dependencies, environment settings or relea
   draft navigation retention, and manual receipt success. Wallet/RPC fixtures only; no real transaction.
   Existing Viem/Ox Tempo build warning and dependency release gate remain unchanged.
 
+## P4 局部修复：钱包请求后立即刷新（2026-11-19）
+
+- 三步状态：1 ETH 填写/预检与 Review 已接入；2 钱包提交/标记/Hash 已接入；3 回执与
+  刷新恢复仍在收尾，本次只修正无 Hash 记录没有出口的缺口，不增加其他业务。
+- 改动限定在 useNativeTransferOperation、NativeTransferStatus、NativeTransferPanel。
+  从本次钱包活动复制 Hash 后，先查原链交易并核对 from/to/value/hash，再持久化 submitted，
+  然后查 Receipt。查询失败或 Receipt 尚未出现时保留 Hash，不重新发起钱包发送。
+- 没有 Hash 时，提供显式确认后的本地记录移除。提示先核对/取消钱包待处理请求；
+  移除只删除本地标记，不取消链上交易，不自动发送。
+- 状态卡明确标注“原交易付款账户/收款地址”；有原操作时隐藏新表单，避免当前账户与
+  原请求混在一起。未修改用户的已有记录。getAddress 的大小写规范化不改变地址本身。
+- 手工恢复依赖用户选择本次交易 Hash：字段匹配不唯一证明它属于本次请求，不自动匹配
+  同地址同金额的历史交易。没有加入区块扫描、索引服务、联系人、ERC-20 或批量能力。
+- 验证：33 项针对性测试、改动文件 ESLint、TypeScript 与 Webpack 构建通过；4 项浏览器
+  检查通过，包含请求钱包后立刻刷新、手工 Hash 恢复、原账户/链核对与不自动重发。
+  本次未重复全量测试，基线为 d2b21be 的 417 项通过；浏览器使用受控钱包/RPC。
+
 ## 学习协作约定与连接状态索引（历史：2026-11-19，36ca945）
 
 - 每次保持一个模块、小范围改动；先理解业务规则，再迁移普通转账，不恢复高级功能。
