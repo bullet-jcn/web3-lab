@@ -1,5 +1,6 @@
 const WALLETCONNECT_PLACEHOLDER = 'your-walletconnect-project-id'
 
+// 刷新恢复时可能暂时带着旧地址；只有恢复完成且连接信息齐备，才按就绪处理。
 export function isWalletConnectionReady(connection: {
   status: string
   address?: string

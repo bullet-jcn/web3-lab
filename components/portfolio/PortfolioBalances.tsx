@@ -10,8 +10,10 @@ import { isWalletConnectionReady } from '@/lib/walletConnection'
 export function PortfolioBalances() {
   const connection = useConnection()
   const ready = isWalletConnectionReady(connection)
+  // 恢复完成且钱包处于目标链才启用查询；下方展示也遵守这道门禁，不能只看缓存里有没有值。
   const enabled = ready && connection.chainId === WRITE_CHAIN.id
   const { mutate: switchChain, isPending: switching, error: switchError } = useSwitchChain()
+  // 地址、链及合约参数参与查询身份；切换账户后读取新查询，不把上一账户的余额挪过来。
   const native = useBalance({
     address: connection.address,
     chainId: WRITE_CHAIN.id,

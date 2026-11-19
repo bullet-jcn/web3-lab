@@ -11,6 +11,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
 
   return (
     <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
+      {/* 默认 reconnectOnMount=true：浏览器挂载后读取连接记录，向钱包重新确认授权。 */}
       <WagmiProvider config={config}>
         <QueryClientProvider client={queryClient}>
           {children}

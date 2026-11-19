@@ -1,5 +1,6 @@
 'use client'
 
+import { useEffect } from 'react'
 import { useConnection } from 'wagmi'
 import { Wallet } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -9,11 +10,23 @@ import { truncateAddress } from '@/lib/format'
 import { isWalletConnectionReady } from '@/lib/walletConnection'
 
 export function PortfolioWalletEntry() {
+  // 订阅 Wagmi 的共享状态；钱包切账户/链时，Connector 更新 store，随后这里重新渲染。
   const connection = useConnection()
   const ready = isWalletConnectionReady(connection)
   const restoring = connection.status === 'reconnecting'
   const connecting = connection.status === 'connecting'
   const label = restoring ? '恢复连接中…' : connecting ? '连接中…' : ready && connection.address ? truncateAddress(connection.address) : '连接钱包'
+
+  // 只观察状态，不负责维持或恢复连接；生产环境不输出，也不记录完整地址或签名内容。
+  useEffect(() => {
+    if (process.env.NODE_ENV !== 'development') return
+    console.info('[钱包状态]', {
+      状态: connection.status,
+      账户: connection.address ? truncateAddress(connection.address) : '未连接',
+      链ID: connection.chainId,
+      已就绪: ready,
+    })
+  }, [connection.status, connection.address, connection.chainId, ready])
 
   return (
     <Dialog>

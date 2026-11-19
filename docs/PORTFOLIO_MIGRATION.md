@@ -106,3 +106,21 @@ Activity, batch, AI or other business modules.
 
 Known core gaps remain tracked from the read-only audit: explicit account/chain binding, simulation
 completion gating, reverted receipt vs observation errors, and browser-storage failure/expiry.
+
+## 学习协作约定与连接状态索引（2026-11-19）
+
+- 每次保持一个模块、小范围改动；先理解业务规则，再迁移普通转账，不恢复高级功能。
+- 关键边界使用少量中文注释。教学日志仅在开发环境输出，不记录完整地址、签名、密钥或会话。
+- 用户要求本次不调整页面中的测试相关文案。后续做公开文案清理时，删除教学占位/调试提示；
+  网络与资产信息仍按真实运行环境表达，不能仅删掉 Sepolia 的标识来冒充主网产品。
+- 当前只增加注释与一个开发日志位置，不迁移转账、不删除额外模块、不调整展示文案。
+- 阅读顺序：wagmiConfig.ts（共享 store 和恢复线索）→ app/providers.tsx（挂载时恢复）→
+  PortfolioWalletEntry.tsx（订阅状态与日志）→ walletConnection.ts（就绪门禁）→
+  PortfolioBalances.tsx（账户/链查询隔离）。
+- 在开发网站的浏览器 Console 筛选 `[钱包状态]`，观察刷新、账户/链切换与断开。
+  此处 useEffect 仅打印结果，不负责恢复；实际恢复由 WagmiProvider/Connector 完成。
+  开发 Strict Mode 可能使首次日志重复，重挂载也会重新打印；不表示重复请求连接。
+- 已核对当前依赖源码：useConnection → watchConnection/getConnection →
+  useSyncExternalStoreWithTracked；Provider 默认 reconnectOnMount=true。
+  当前默认 localStorage 保存连接元数据，刷新后仍需 connector.isAuthorized/connect 重新确认。
+- 本次验证：TypeScript、改动文件 ESLint、相关 4 个文件的 29 项现有用例通过。
