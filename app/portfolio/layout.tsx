@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import type { ReactNode } from 'react'
 import { PortfolioShell } from '@/components/portfolio/PortfolioShell'
+import { TransferDraftProvider } from '@/components/portfolio/TransferDraftProvider'
 
 export const metadata: Metadata = {
   title: {
@@ -11,5 +12,5 @@ export const metadata: Metadata = {
 }
 
 export default function PortfolioLayout({ children }: { children: ReactNode }) {
-  return <PortfolioShell>{children}</PortfolioShell>
+  return <TransferDraftProvider><PortfolioShell>{children}</PortfolioShell></TransferDraftProvider>
 }

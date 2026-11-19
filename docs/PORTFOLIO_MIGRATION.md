@@ -5,7 +5,7 @@
 - Keep this repository. The product scope is an external-wallet EVM DApp: connection/reconnection,
   asset reads, ordinary ETH/ERC-20 transfers, and accurate transaction tracking/recovery.
 - Latest approved scope (2026-11-19): overview, wallet entry and Sepolia ETH/USDC balances, plus
-  ETH preparation/review only. No wallet submission or transaction recovery yet. SIWE/cloud features
+  ETH preparation, wallet submission, persisted operation records and manual receipt checks. SIWE/cloud features
   and ERC-20 sending are deferred, not a prerequisite or next milestone.
 - The user owns business decisions, architecture trade-offs, acceptance criteria, and learning.
   Codex implements agreed changes, explains important boundaries, reviews, and verifies the result.
@@ -31,7 +31,7 @@
 ## Route and runtime decisions
 
 - `/` now redirects to `/portfolio`; the previous workbench is no longer mounted or linked.
-- Current routes: `/portfolio` and `/portfolio/send` (ETH preparation only). Activity remains absent.
+- Current routes: `/portfolio` and `/portfolio/send` (ETH sending/manual receipt checks). Activity remains absent.
 - Root `app/layout.tsx` and `app/providers.tsx` remain the common runtime/provider boundary.
 - `app/portfolio/layout.tsx`, page components, and PortfolioShell are Server Components.
   PortfolioNav is a small Client Component for two-route highlighting. PortfolioWalletEntry,
@@ -101,8 +101,8 @@ query identity prevents account leakage; an RPC failure is not a zero balance.
 
 ## Next bounded module
 
-ETH preparation is implemented. Next add explicit account/chain wallet submission, then receipt
-classification and refresh recovery. Do not automatically add ERC-20 sending, SIWE,
+ETH preparation/submission and basic manual receipt recovery are implemented. Next review automatic
+observation, replacements and unknown-result recovery, plus real-wallet acceptance. Do not automatically add ERC-20 sending, SIWE,
 Activity, batch, AI or other business modules.
 
 Known core gaps remain tracked from the read-only audit: explicit account/chain binding, simulation
@@ -148,7 +148,38 @@ uses controlled wallet/RPC fixtures, not a real MetaMask transfer. Test count de
 feature suites were removed; this does not claim complete funds-flow verification. The existing Viem/
 Ox Tempo Webpack warning remains. No dependencies, environment settings or release gates changed.
 
-## 学习协作约定与连接状态索引（2026-11-19）
+## P3b: draft navigation, dev stream fix and ETH submission (2026-11-19)
+
+- TransferDraftProvider now lives in the shared Portfolio layout: navigation retains recipient/amount;
+  Review stays in the form and is discarded on navigation. Full refresh still discards draft/Review.
+- The user's CLOSED stream stack maps to Next 16.4.6 HMR REACT_DEBUG_CHUNK writes/close. Set the
+  supported experimental.reactDebugChannel=false to use the normal RSC debug path, preserving HMR.
+  Five round trips on the actual local dev server produced no page errors or closed-stream errors.
+- ETH Review confirmation now rechecks live identity, balance, gas and fees, then explicitly binds
+  account/chainId/connector/to/value/gas/fee caps to sendTransaction. A synchronous lock blocks duplicates.
+- Save awaiting-wallet before requesting the wallet. User rejection clears it; ambiguous errors retain
+  it. Hash updates the same record to submitted, owned by the original account/chain even after switching
+  account or route. Memory is updated before post-send persistence; storage failures remain visible.
+- Reload validates the record, restores submitted observation for any saved hash and never resends.
+  Manual receipt queries use the original Sepolia client, verify transaction from/to/value, and record
+  confirmed/reverted. Missing receipt or RPC failure retains submitted. Explicitly finishing a terminal
+  operation permits a new one. No background receipt polling or replacement detection yet.
+- Scope limits: one local operation record, no multi-tab concurrency guarantee; unknown results without
+  a hash still require wallet-activity checks and are not automatically retried/recovered. Real MetaMask
+  acceptance remains outstanding. This is not a claim of a complete production transaction lifecycle.
+- Contact backlog: lightweight name/address/network save-and-select after the ETH main flow is stable.
+  Selection fills the draft only and requires validation/new Review. No contact UI or cloud auth added.
+- Learning: estimateGas estimates gas quantity, estimateFeesPerGas({type:'eip1559'}) returns per-gas
+  maxFeePerGas/maxPriorityFeePerGas; gas × maxFeePerGas is a budget, not actual paid fees. Object.freeze
+  provides shallow runtime write protection; TypeScript readonly is compile-time only. Our Review
+  factory first copies the flat data, then freezes it; it does not persist or keep estimates fresh.
+- Validation: full ESLint/TypeScript, 417 unit/component tests and Webpack production build passed;
+  two real-service integration tests skipped. Four standalone browser tests passed, including wallet
+  rejection, a delayed hash across navigation/account/chain changes, refresh without resubmission,
+  draft navigation retention, and manual receipt success. Wallet/RPC fixtures only; no real transaction.
+  Existing Viem/Ox Tempo build warning and dependency release gate remain unchanged.
+
+## 学习协作约定与连接状态索引（历史：2026-11-19，36ca945）
 
 - 每次保持一个模块、小范围改动；先理解业务规则，再迁移普通转账，不恢复高级功能。
 - 关键边界使用少量中文注释。教学日志仅在开发环境输出，不记录完整地址、签名、密钥或会话。

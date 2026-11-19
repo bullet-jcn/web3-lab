@@ -1,7 +1,9 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render as renderView, screen, waitFor, within } from '@testing-library/react'
+import type { ReactElement } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseEther } from 'viem'
 import { NativeTransferPanel } from './NativeTransferPanel'
+import { TransferDraftProvider } from './TransferDraftProvider'
 
 const ALICE = '0x1111111111111111111111111111111111111111'
 const BOB = '0x2222222222222222222222222222222222222222'
@@ -17,6 +19,8 @@ vi.mock('wagmi', () => ({
   useSwitchChain: () => ({ mutate: mocks.switchChain, isPending: false, error: null }),
 }))
 vi.mock('wagmi/actions', () => ({ getConnection: () => mocks.connection }))
+
+function render(element: ReactElement) { return renderView(element, { wrapper: TransferDraftProvider }) }
 
 function fill(amount = '0.1') {
   fireEvent.change(screen.getByLabelText('收款地址'), { target: { value: RECIPIENT } })
@@ -36,7 +40,7 @@ describe('NativeTransferPanel preparation', () => {
     Object.assign(mocks.connection, { status: 'connected', address: ALICE, chainId: 11155111, connector: { uid: 'wallet-a' }, chain: { name: 'Sepolia' } })
     mocks.getBalance.mockResolvedValue(parseEther('1'))
     mocks.estimateGas.mockResolvedValue(BigInt(21000))
-    mocks.estimateFeesPerGas.mockResolvedValue({ maxFeePerGas: BigInt(2000000000) })
+    mocks.estimateFeesPerGas.mockResolvedValue({ maxFeePerGas: BigInt(2000000000), maxPriorityFeePerGas: BigInt(1000000000) })
   })
 
   it.each(['disconnected', 'connecting', 'reconnecting'])('blocks preparation during %s even with a cached address', status => {
@@ -79,7 +83,7 @@ describe('NativeTransferPanel preparation', () => {
     expect(mocks.getBalance).toHaveBeenCalledWith({ address: ALICE })
     expect(mocks.estimateGas).toHaveBeenCalledWith({ account: ALICE, to: RECIPIENT, value: parseEther('0.1') })
     expect(mocks.estimateFeesPerGas).toHaveBeenCalledWith({ type: 'eip1559' })
-    expect(screen.queryByRole('button', { name: /确认.*发送|确认.*转账/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '确认并请求钱包' })).toBeInTheDocument()
   })
 
   it.each([parseEther('0.1'), parseEther('0.1') + BigInt(1)])('does not preview when balance %s cannot cover amount plus gas', async balance => {
@@ -180,5 +184,18 @@ describe('NativeTransferPanel preparation', () => {
     expect(screen.getByLabelText('ETH 数量')).toHaveValue('')
     expect(screen.queryByRole('region', { name: '复核 ETH 转账' })).not.toBeInTheDocument()
     expect(mocks.estimateGas).not.toHaveBeenCalled()
+  })
+
+  it('keeps only the draft when navigating away and back within the shared layout', async () => {
+    function Route({ send }: { send: boolean }) { return <TransferDraftProvider>{send ? <NativeTransferPanel /> : <p>总览</p>}</TransferDraftProvider> }
+    const view = renderView(<Route send />)
+    fill()
+    preview()
+    await screen.findByRole('region', { name: '复核 ETH 转账' })
+    view.rerender(<Route send={false} />)
+    view.rerender(<Route send />)
+    expect(screen.getByLabelText('收款地址')).toHaveValue(RECIPIENT)
+    expect(screen.getByLabelText('ETH 数量')).toHaveValue('0.1')
+    expect(screen.queryByRole('region', { name: '复核 ETH 转账' })).not.toBeInTheDocument()
   })
 })

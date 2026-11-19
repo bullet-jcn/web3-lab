@@ -1,8 +1,9 @@
 # web3-lab
 
-Bullet Portfolio is an external-wallet EVM DApp built with Next.js and wagmi/viem. The current UI provides wallet connection, Sepolia ETH/USDC balances, and ETH transfer preparation/review. Wallet submission and receipt recovery are not yet migrated.
+Bullet Portfolio is an external-wallet EVM DApp built with Next.js and wagmi/viem. The current UI provides wallet connection, Sepolia ETH/USDC balances, and ETH preparation, wallet submission, persisted operation records and manual receipt checks.
 
-当前入口为 `/portfolio`；`/portfolio/send` 仅准备和复核 ETH 转账，不会请求签名或发送交易。
+当前入口为 `/portfolio`；`/portfolio/send` 支持 ETH 复核后请求钱包提交，保存原账户/原链/Hash，并手动查询回执。
+在总览与发送页之间导航保留草稿，刷新丢弃草稿与 Review，但保留提交记录；不会自动重新发送。
 旧转账工作台、原子/顺序批量、ENS、地址簿和剪贴板辅助代码已删除，ERC-20 基础解析与资产配置保留。
 实际迁移状态见 [开发文档](docs/BULLET_PORTFOLIO_DEVELOPMENT.md) 和 [迁移检查点](docs/PORTFOLIO_MIGRATION.md)。
 

@@ -9,6 +9,9 @@ type FixtureWindow = Window & {
     setAccount(address: string): void
     setChain(chainId: string): void
     rejectConnection: boolean
+    holdSend: boolean
+    rejectSend: boolean
+    finishSend(): void
     methods: string[]
   }
 }
@@ -23,11 +26,16 @@ test('connects, isolates account and chain data, restores after refresh, and nev
 
   // A deterministic test provider, not a real wallet or proof of wallet interoperability.
   await page.addInitScript(({ alice }) => {
+    const hash = `0x${'a'.repeat(64)}`
+    let finishSend: (() => void) | undefined
     const listeners = new Map<string, Set<(...args: unknown[]) => void>>()
     const emit = (event: string, value: unknown) => listeners.get(event)?.forEach(listener => listener(value))
     const accounts = () => localStorage.getItem('fixture-permission') === 'yes' ? [localStorage.getItem('fixture-account') ?? alice] : []
     const fixture = {
       rejectConnection: false,
+      holdSend: false,
+      rejectSend: false,
+      finishSend() { finishSend?.() },
       methods: [] as string[],
       setAccount(address: string) { localStorage.setItem('fixture-account', address); emit('accountsChanged', [address]) },
       setChain(chainId: string) { localStorage.setItem('fixture-chain', chainId); emit('chainChanged', chainId) },
@@ -48,6 +56,11 @@ test('connects, isolates account and chain data, restores after refresh, and nev
           return method === 'eth_requestAccounts' ? accounts() : [{ parentCapability: 'eth_accounts' }]
         }
         if (method === 'eth_accounts') return accounts()
+        if (method === 'eth_sendTransaction') {
+          if (fixture.rejectSend) throw Object.assign(new Error('User rejected the request'), { code: 4001 })
+          if (fixture.holdSend) return new Promise<string>(resolve => { finishSend = () => resolve(hash) })
+          return hash
+        }
         if (method === 'eth_chainId') return localStorage.getItem('fixture-chain') ?? '0xaa36a7'
         if (method === 'wallet_getPermissions') return accounts().length ? [{ parentCapability: 'eth_accounts' }] : []
         if (method === 'wallet_switchEthereumChain') { fixture.setChain(params?.[0]?.chainId ?? '0xaa36a7'); return null }
@@ -92,6 +105,8 @@ test('connects, isolates account and chain data, restores after refresh, and nev
       else if (call.method === 'eth_estimateGas') result = '0x5208'
       else if (call.method === 'eth_maxPriorityFeePerGas') result = '0x3b9aca00'
       else if (call.method === 'eth_getBlockByNumber') result = { baseFeePerGas: '0x3b9aca00', number: '0x10', gasLimit: '0x1c9c380', gasUsed: '0x5208', timestamp: '0x1', transactions: [] }
+      else if (call.method === 'eth_getTransactionByHash') result = { hash: `0x${'a'.repeat(64)}`, from: ALICE, to: BOB, value: `0x${BigInt('10000000000000000').toString(16)}`, nonce: '0x0', gas: '0x5208', input: '0x', type: '0x2', blockNumber: '0x10', transactionIndex: '0x0' }
+      else if (call.method === 'eth_getTransactionReceipt') result = { transactionHash: `0x${'a'.repeat(64)}`, from: ALICE, to: BOB, status: '0x1', blockNumber: '0x10', transactionIndex: '0x0', gasUsed: '0x5208', cumulativeGasUsed: '0x5208', effectiveGasPrice: '0x77359400', logs: [], type: '0x2' }
       else return { jsonrpc: '2.0', id: call.id, error: { code: -32601, message: 'Unsupported fixture RPC' } }
       return { jsonrpc: '2.0', id: call.id, result }
     }
@@ -172,6 +187,11 @@ test('connects, isolates account and chain data, restores after refresh, and nev
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     if (width === 390) await page.screenshot({ path: test.info().outputPath('send-mobile.png'), fullPage: true })
   }
+  await page.getByRole('link', { name: '总览', exact: true }).click()
+  await page.getByRole('link', { name: '发送 ETH', exact: true }).click()
+  await expect(page.getByLabel('ETH 数量')).toHaveValue('0.01')
+  await expect(page.getByLabel('收款地址', { exact: true })).toHaveValue(BOB)
+  await expect(review).toHaveCount(0)
   await page.reload()
   await expect(page.getByLabel('ETH 数量')).toHaveValue('')
   await expect(review).toHaveCount(0)
@@ -185,6 +205,34 @@ test('connects, isolates account and chain data, restores after refresh, and nev
   }
   const methods = await page.evaluate(() => (window as unknown as FixtureWindow).__portfolioWallet.methods)
   expect(methods.some(method => /sign|sendTransaction/.test(method))).toBe(false)
+  expect(authRequests).toEqual([])
+  await page.getByRole('link', { name: '发送 ETH', exact: true }).click()
+  await page.getByLabel('收款地址', { exact: true }).fill(BOB)
+  await page.getByLabel('ETH 数量').fill('0.01')
+  await page.getByRole('button', { name: '预览转账', exact: true }).click()
+  await expect(review).toBeVisible()
+  await page.evaluate(() => { (window as unknown as FixtureWindow).__portfolioWallet.rejectSend = true })
+  await page.getByRole('button', { name: '确认并请求钱包' }).click()
+  const status = page.getByRole('region', { name: 'ETH 交易状态' })
+  await expect(status).toContainText('你已取消钱包确认')
+  expect(await page.evaluate(() => localStorage.getItem('bullet:eth-operation:v1'))).toBeNull()
+  await page.evaluate(() => { const wallet = (window as unknown as FixtureWindow).__portfolioWallet; wallet.rejectSend = false; wallet.holdSend = true })
+  await page.getByRole('button', { name: '预览转账', exact: true }).click()
+  await page.getByRole('button', { name: '确认并请求钱包' }).click()
+  await expect(status).toContainText('等待钱包确认')
+  await page.getByRole('link', { name: '总览', exact: true }).click()
+  await page.evaluate(() => { const wallet = (window as unknown as FixtureWindow).__portfolioWallet; wallet.setAccount('0x2222222222222222222222222222222222222222'); wallet.setChain('0x1'); wallet.finishSend() })
+  await page.getByRole('link', { name: '发送 ETH', exact: true }).click()
+  await expect(status).toContainText('已提交')
+  await expect(status).toContainText(ALICE)
+  await expect(status).toContainText('Sepolia')
+  await page.reload()
+  await expect(status).toContainText('已提交')
+  expect((await page.evaluate(() => (window as unknown as FixtureWindow).__portfolioWallet.methods)).filter(method => method === 'eth_sendTransaction')).toHaveLength(0)
+  await page.getByRole('button', { name: '查询链上结果' }).click()
+  await expect(status).toContainText('链上执行成功')
+  await page.getByRole('button', { name: '开始新的转账' }).click()
+  await expect(status).toHaveCount(0)
   expect(authRequests).toEqual([])
   await page.getByRole('button', { name: '管理钱包' }).click()
   await page.getByRole('button', { name: '断开连接', exact: true }).click()

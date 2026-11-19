@@ -8,6 +8,7 @@ describe('createTransferReview', () => {
       account: '0x1111111111111111111111111111111111111111',
       gas: BigInt(21000),
       maxFeePerGas: BigInt(2000000000),
+      maxPriorityFeePerGas: BigInt(1000000000),
       contextKey: '11155111:0xabc',
       chainId: 11155111,
       chainName: 'Ethereum Sepolia',

@@ -11,15 +11,15 @@ import { parseNativeTransferInput } from '@/lib/nativeTransferInput'
 import { resolveNativeTransferBudget } from '@/lib/nativeTransferBudget'
 import { createTransferReview, type NativeTransferReview } from '@/lib/transferReview'
 import { isWalletConnectionReady } from '@/lib/walletConnection'
+import { useTransferDraft, type TransferDraft } from './TransferDraftProvider'
 
-type Draft = { recipient: string; amount: string }
 type Preparation = { state: 'idle' | 'checking' } | { state: 'error'; message: string } | { state: 'ready'; review: NativeTransferReview }
 
 export function NativeTransferPanel() {
   const connection = useConnection()
   const { mutate: switchChain, isPending: switching, error: switchError } = useSwitchChain()
-  // 草稿归页面所有；账户或链变化时，下方表单重建并丢弃预检，草稿仍保留。
-  const [draft, setDraft] = useState<Draft>({ recipient: '', amount: '' })
+  // 草稿归共享布局所有；离开 Send 仍保留，预检与 Review 则随表单卸载而丢弃。
+  const { draft, setDraft } = useTransferDraft()
 
   if (!isWalletConnectionReady(connection) || !connection.address || !connection.connector) {
     return <p role="status" className="rounded-2xl border p-5 text-sm text-muted-foreground">{connection.status === 'reconnecting' || connection.status === 'connecting' ? '等待钱包连接完成后准备转账。' : '请先使用右上角连接钱包。'}</p>
@@ -38,10 +38,11 @@ export function NativeTransferPanel() {
 function NativeTransferForm({ account, contextKey, draft, onDraftChange }: {
   account: Address
   contextKey: string
-  draft: Draft
-  onDraftChange(draft: Draft): void
+  draft: TransferDraft
+  onDraftChange(draft: TransferDraft): void
 }) {
   const config = useConfig()
+  const { submission } = useTransferDraft()
   const client = usePublicClient({ chainId: WRITE_CHAIN.id })
   const [preparation, setPreparation] = useState<Preparation>({ state: 'idle' })
   const [showErrors, setShowErrors] = useState(false)
@@ -50,7 +51,7 @@ function NativeTransferForm({ account, contextKey, draft, onDraftChange }: {
   // 卸载与输入修改都会使旧请求失效；迟到的 RPC 结果不得生成新的复核单。
   useEffect(() => () => { requestId.current += 1 }, [])
 
-  function changeDraft(patch: Partial<Draft>) {
+  function changeDraft(patch: Partial<TransferDraft>) {
     requestId.current += 1
     setPreparation({ state: 'idle' })
     setShowErrors(false)
@@ -96,7 +97,7 @@ function NativeTransferForm({ account, contextKey, draft, onDraftChange }: {
       const review = createTransferReview({
         kind: 'native', account, contextKey, chainId: WRITE_CHAIN.id, chainName: WRITE_CHAIN.name,
         recipient: input.recipient, displayAmount: formatEther(input.value), symbol: 'ETH',
-        value: input.value, balance, gas, maxFeePerGas: fees.maxFeePerGas, gasCostLimit: budget.gasCostLimit,
+        value: input.value, balance, gas, maxFeePerGas: fees.maxFeePerGas, maxPriorityFeePerGas: fees.maxPriorityFeePerGas, gasCostLimit: budget.gasCostLimit,
       })
       setPreparation({ state: 'ready', review })
       if (process.env.NODE_ENV === 'development') console.info('[ETH 预检]', { 状态: '已生成复核', 链ID: review.chainId })
@@ -111,6 +112,7 @@ function NativeTransferForm({ account, contextKey, draft, onDraftChange }: {
       <div><dt className="text-xs text-muted-foreground">网络</dt><dd className="mt-1">Sepolia · {WRITE_CHAIN.id}</dd></div>
     </dl>
     <form onSubmit={prepare} noValidate className="space-y-5 rounded-2xl border bg-card p-5 sm:p-6" aria-label="ETH 转账准备">
+      <fieldset disabled={submission.busy || !!submission.operation} className="contents">
       <div className="space-y-2">
         <label htmlFor="eth-recipient" className="text-sm font-medium">收款地址</label>
         <Input id="eth-recipient" autoComplete="off" spellCheck={false} placeholder="0x…" value={draft.recipient} onChange={event => changeDraft({ recipient: event.target.value })} aria-invalid={showErrors && !input.ok && !!input.recipientError} aria-describedby={showErrors && !input.ok && input.recipientError ? 'eth-recipient-error' : undefined} />
@@ -124,6 +126,7 @@ function NativeTransferForm({ account, contextKey, draft, onDraftChange }: {
       <Button type="submit" className="w-full" disabled={preparation.state === 'checking'}>{preparation.state === 'checking' ? '正在检查余额与费用…' : '预览转账'}</Button>
       {preparation.state === 'checking' && <p role="status" className="text-sm text-muted-foreground">正在读取余额、估算 Gas 和网络费。</p>}
       {preparation.state === 'error' && <p role="alert" className="text-sm text-destructive">{preparation.message}</p>}
+      </fieldset>
     </form>
     {preparation.state === 'ready' && <section aria-labelledby="eth-review-title" className="space-y-4 rounded-2xl border p-5 sm:p-6">
       <h2 id="eth-review-title" className="text-lg font-semibold">复核 ETH 转账</h2>
@@ -137,7 +140,14 @@ function NativeTransferForm({ account, contextKey, draft, onDraftChange }: {
         ].map(([label, value]) => <div key={label}><dt className="text-xs text-muted-foreground">{label}</dt><dd className="mt-1 break-all font-mono">{value}</dd></div>)}
       </dl>
       <p className="text-xs leading-6 text-muted-foreground">复核不会发送交易。网络费预算基于当前估算，最终费用以钱包确认和链上执行为准。</p>
-      <Button variant="outline" onClick={() => setPreparation({ state: 'idle' })}>返回修改</Button>
+      <div className="flex flex-wrap gap-3">
+        <Button disabled={!submission.loaded || submission.busy || !!submission.operation} onClick={async () => {
+          const id = requestId.current
+          await submission.submit(preparation.review)
+          if (requestId.current === id) setPreparation({ state: 'idle' })
+        }}>{submission.busy ? '正在处理，请在钱包确认…' : '确认并请求钱包'}</Button>
+        <Button variant="outline" disabled={submission.busy} onClick={() => setPreparation({ state: 'idle' })}>返回修改</Button>
+      </div>
     </section>}
   </div>
 }
