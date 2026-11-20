@@ -12,6 +12,7 @@ import { resolveNativeTransferBudget } from '@/lib/nativeTransferBudget'
 import { createTransferReview, type NativeTransferReview } from '@/lib/transferReview'
 import { isWalletConnectionReady } from '@/lib/walletConnection'
 import { useTransferDraft, type TransferDraft } from './TransferDraftProvider'
+import { useNativeTransferController } from './NativeTransferOperationProvider'
 
 type Preparation = { state: 'idle' | 'checking' } | { state: 'error'; message: string } | { state: 'ready'; review: NativeTransferReview }
 
@@ -19,10 +20,11 @@ export function NativeTransferPanel() {
   const connection = useConnection()
   const { mutate: switchChain, isPending: switching, error: switchError } = useSwitchChain()
   // 草稿归共享布局所有；离开 Send 仍保留，预检与 Review 则随表单卸载而丢弃。
-  const { draft, setDraft, submission } = useTransferDraft()
+  const { draft, setDraft } = useTransferDraft()
+  const submission = useNativeTransferController()
 
   // 有原操作时只展示其状态与恢复入口，避免把当前账户的新表单混在原交易下面。
-  if (submission.operation) return null
+  if (submission.operation || submission.restoreState !== 'ready') return null
 
   if (!isWalletConnectionReady(connection) || !connection.address || !connection.connector) {
     return <p role="status" className="rounded-2xl border p-5 text-sm text-muted-foreground">{connection.status === 'reconnecting' || connection.status === 'connecting' ? '等待钱包连接完成后准备转账。' : '请先使用右上角连接钱包。'}</p>
@@ -45,7 +47,7 @@ function NativeTransferForm({ account, contextKey, draft, onDraftChange }: {
   onDraftChange(draft: TransferDraft): void
 }) {
   const config = useConfig()
-  const { submission } = useTransferDraft()
+  const submission = useNativeTransferController()
   const client = usePublicClient({ chainId: WRITE_CHAIN.id })
   const [preparation, setPreparation] = useState<Preparation>({ state: 'idle' })
   const [showErrors, setShowErrors] = useState(false)
@@ -144,7 +146,7 @@ function NativeTransferForm({ account, contextKey, draft, onDraftChange }: {
       </dl>
       <p className="text-xs leading-6 text-muted-foreground">复核不会发送交易。网络费预算基于当前估算，最终费用以钱包确认和链上执行为准。</p>
       <div className="flex flex-wrap gap-3">
-        <Button disabled={!submission.loaded || submission.busy || !!submission.operation} onClick={async () => {
+        <Button disabled={submission.restoreState !== 'ready' || submission.busy || !!submission.operation} onClick={async () => {
           const id = requestId.current
           await submission.submit(preparation.review)
           if (requestId.current === id) setPreparation({ state: 'idle' })

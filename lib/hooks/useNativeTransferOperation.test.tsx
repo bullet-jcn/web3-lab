@@ -1,6 +1,9 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseEther, TransactionReceiptNotFoundError } from 'viem'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { getBalanceQueryKey } from 'wagmi/query'
+import type { ReactNode } from 'react'
 import { useNativeTransferOperation } from './useNativeTransferOperation'
 import { NATIVE_OPERATION_KEY, readNativeTransferOperation, writeNativeTransferOperation, type NativeTransferOperation } from '@/lib/nativeTransferOperationStorage'
 import { createTransferReview } from '@/lib/transferReview'
@@ -24,15 +27,28 @@ const review = createTransferReview({
 })
 const awaiting: NativeTransferOperation = { version: 1, id: 'operation-1', account: ACCOUNT, chainId: 11155111, recipient: RECIPIENT, value: parseEther('0.1').toString(), createdAt: 1000, stage: 'awaiting-wallet' }
 const submitted: NativeTransferOperation = { ...awaiting, stage: 'submitted', hash: HASH }
+let queryClient: QueryClient
+function Wrapper({ children }: { children: ReactNode }) {
+  return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+}
 async function setup() {
-  const view = renderHook(useNativeTransferOperation)
-  await waitFor(() => expect(view.result.current.loaded).toBe(true))
+  const view = renderHook(useNativeTransferOperation, { wrapper: Wrapper })
+  await waitFor(() => expect(view.result.current.restoreState).toBe('ready'))
   return view
 }
 
 describe('ETH submission and receipt checks', () => {
   beforeEach(() => {
     vi.restoreAllMocks(); vi.resetAllMocks(); window.localStorage.clear()
+    queryClient = new QueryClient()
+    let held = false
+    Object.defineProperty(navigator, 'locks', { configurable: true, value: {
+      request: vi.fn(async (name: string, options: LockOptions, callback: LockGrantedCallback<unknown>) => {
+        if (held && options.ifAvailable) return callback(null)
+        held = true
+        try { return await callback({ name, mode: 'exclusive' }) } finally { held = false }
+      }),
+    } })
     Object.assign(mocks.connection, { status: 'connected', address: ACCOUNT, chainId: 11155111, connector: { uid: 'wallet-a' } })
     mocks.getBalance.mockResolvedValue(parseEther('1'))
     mocks.estimateGas.mockResolvedValue(BigInt(21000))
@@ -107,6 +123,11 @@ describe('ETH submission and receipt checks', () => {
     await act(async () => { await result.current.submit(review) })
     expect(result.current.operation).toMatchObject({ stage: 'submitted', hash: HASH })
     expect(result.current.notice).toContain('记录交易 Hash')
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: NATIVE_OPERATION_KEY, storageArea: window.localStorage }))
+    })
+    expect(result.current.operation).toMatchObject({ stage: 'submitted', hash: HASH })
+    expect(result.current.restoreState).toBe('ready')
   })
 
   it.each(['success', 'reverted'])('checks a restored hash against chain data and records %s', async status => {
@@ -117,7 +138,7 @@ describe('ETH submission and receipt checks', () => {
     expect(mocks.sendTransaction).not.toHaveBeenCalled()
     await act(async () => { await result.current.checkReceipt() })
     expect(result.current.operation?.stage).toBe(status === 'success' ? 'confirmed' : 'reverted')
-    await act(async () => { result.current.finish() })
+    await act(async () => { await result.current.finish() })
     expect(readNativeTransferOperation(window.localStorage)).toBeNull()
   })
 
@@ -142,9 +163,9 @@ describe('ETH submission and receipt checks', () => {
     expect(view.result.current.notice).toContain('不一致')
     view.unmount()
     window.localStorage.setItem(NATIVE_OPERATION_KEY, '{invalid')
-    const second = renderHook(useNativeTransferOperation)
+    const second = renderHook(useNativeTransferOperation, { wrapper: Wrapper })
     await waitFor(() => expect(second.result.current.notice).toContain('无法读取交易记录'))
-    expect(second.result.current.loaded).toBe(false)
+    expect(second.result.current.restoreState).toBe('error')
   })
 
   it('recovers a hash after refresh without sending again, even before a receipt exists', async () => {
@@ -175,13 +196,101 @@ describe('ETH submission and receipt checks', () => {
   it('can remove an unresolved local marker without a wallet request, but not a submitted hash', async () => {
     writeNativeTransferOperation(window.localStorage, awaiting)
     const first = await setup()
-    act(() => { first.result.current.discardUnresolved() })
+    await act(async () => { await first.result.current.discardUnresolved() })
     expect(readNativeTransferOperation(window.localStorage)).toBeNull()
     first.unmount()
     writeNativeTransferOperation(window.localStorage, submitted)
     const second = await setup()
-    act(() => { second.result.current.discardUnresolved() })
+    await act(async () => { await second.result.current.discardUnresolved() })
     expect(second.result.current.operation?.stage).toBe('submitted')
     expect(mocks.sendTransaction).not.toHaveBeenCalled()
+  })
+
+  it('blocks another instance while the wallet request is active, including attempts to clear its marker', async () => {
+    let resolveWallet!: (hash: string) => void
+    mocks.sendTransaction.mockReturnValue(new Promise<string>(resolve => { resolveWallet = resolve }))
+    const first = await setup()
+    const second = await setup()
+    let pending!: Promise<void>
+    act(() => { pending = first.result.current.submit(review) })
+    await waitFor(() => expect(mocks.sendTransaction).toHaveBeenCalledTimes(1))
+    const marker = readNativeTransferOperation(window.localStorage)
+    await act(async () => { await second.result.current.submit(review) })
+    expect(second.result.current.notice).toContain('另一个页面')
+    await act(async () => { await second.result.current.discardUnresolved() })
+    expect(readNativeTransferOperation(window.localStorage)).toEqual(marker)
+    expect(mocks.sendTransaction).toHaveBeenCalledTimes(1)
+    await act(async () => { resolveWallet(HASH); await pending })
+    expect(readNativeTransferOperation(window.localStorage)).toMatchObject({ hash: HASH })
+  })
+
+  it('rereads the record after acquiring the lock instead of trusting stale initialization', async () => {
+    const first = await setup()
+    const stale = await setup()
+    await act(async () => { await first.result.current.submit(review) })
+    await act(async () => { await stale.result.current.submit(review) })
+    expect(mocks.sendTransaction).toHaveBeenCalledTimes(1)
+    expect(stale.result.current.operation).toMatchObject({ stage: 'submitted', hash: HASH })
+  })
+
+  it('fails closed when browser locks are unavailable', async () => {
+    Object.defineProperty(navigator, 'locks', { configurable: true, value: undefined })
+    const { result } = await setup()
+    await act(async () => { await result.current.submit(review) })
+    expect(mocks.sendTransaction).not.toHaveBeenCalled()
+    expect(readNativeTransferOperation(window.localStorage)).toBeNull()
+    expect(result.current.notice).toContain('Web Locks')
+  })
+
+  it('synchronizes another tab hash without sending again', async () => {
+    writeNativeTransferOperation(window.localStorage, awaiting)
+    const { result } = await setup()
+    act(() => {
+      writeNativeTransferOperation(window.localStorage, submitted)
+      window.dispatchEvent(new StorageEvent('storage', { key: NATIVE_OPERATION_KEY, storageArea: window.localStorage }))
+    })
+    expect(result.current.operation).toMatchObject({ stage: 'submitted', hash: HASH })
+    expect(mocks.sendTransaction).not.toHaveBeenCalled()
+  })
+
+  it('allows retrying failed restoration and only clears records that are still unreadable', async () => {
+    window.localStorage.setItem(NATIVE_OPERATION_KEY, '{invalid')
+    const { result } = renderHook(useNativeTransferOperation, { wrapper: Wrapper })
+    await waitFor(() => expect(result.current.restoreState).toBe('error'))
+    writeNativeTransferOperation(window.localStorage, submitted)
+    await act(async () => { await result.current.clearUnreadableRecord() })
+    expect(result.current.restoreState).toBe('ready')
+    expect(readNativeTransferOperation(window.localStorage)).toMatchObject({ hash: HASH })
+    window.localStorage.setItem(NATIVE_OPERATION_KEY, '{invalid')
+    act(() => { result.current.restore() })
+    await act(async () => { await result.current.clearUnreadableRecord() })
+    expect(result.current.restoreState).toBe('ready')
+    expect(result.current.operation).toBeNull()
+    expect(mocks.sendTransaction).not.toHaveBeenCalled()
+  })
+
+  it('retains the in-memory operation when clearing storage fails', async () => {
+    writeNativeTransferOperation(window.localStorage, awaiting)
+    const { result } = await setup()
+    const remove = vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => { throw new Error('unavailable') })
+    await act(async () => { await result.current.discardUnresolved() })
+    expect(result.current.operation).toMatchObject({ id: awaiting.id })
+    remove.mockRestore()
+    act(() => { result.current.restore() })
+    expect(result.current.restoreState).toBe('ready')
+  })
+
+  it.each(['success', 'reverted'])('invalidates affected ETH balances after %s without invalidating another chain', async status => {
+    writeNativeTransferOperation(window.localStorage, submitted)
+    const sender = getBalanceQueryKey({ address: ACCOUNT, chainId: 11155111 })
+    const recipient = getBalanceQueryKey({ address: RECIPIENT, chainId: 11155111 })
+    const otherChain = getBalanceQueryKey({ address: ACCOUNT, chainId: 1 })
+    for (const key of [sender, recipient, otherChain]) queryClient.setQueryData(key, { value: BigInt(1) })
+    mocks.getTransactionReceipt.mockResolvedValue({ status, transactionHash: HASH })
+    const { result } = await setup()
+    await act(async () => { await result.current.checkReceipt() })
+    expect(queryClient.getQueryState(sender)?.isInvalidated).toBe(true)
+    expect(queryClient.getQueryState(recipient)?.isInvalidated).toBe(true)
+    expect(queryClient.getQueryState(otherChain)?.isInvalidated).toBe(false)
   })
 })

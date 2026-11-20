@@ -1,10 +1,12 @@
 import { act, fireEvent, render as renderView, screen, waitFor, within } from '@testing-library/react'
-import type { ReactElement } from 'react'
+import { useState, type ReactElement, type ReactNode } from 'react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseEther } from 'viem'
 import { NativeTransferPanel } from './NativeTransferPanel'
 import { TransferDraftProvider } from './TransferDraftProvider'
 import { NativeTransferStatus } from './NativeTransferStatus'
+import { NativeTransferOperationProvider } from './NativeTransferOperationProvider'
 import { readNativeTransferOperation, writeNativeTransferOperation } from '@/lib/nativeTransferOperationStorage'
 
 const ALICE = '0x1111111111111111111111111111111111111111'
@@ -22,7 +24,18 @@ vi.mock('wagmi', () => ({
 }))
 vi.mock('wagmi/actions', () => ({ getConnection: () => mocks.connection }))
 
-function render(element: ReactElement) { return renderView(element, { wrapper: TransferDraftProvider }) }
+function OperationWrapper({ children }: { children: ReactNode }) {
+  const [queryClient] = useState(() => new QueryClient())
+  return <QueryClientProvider client={queryClient}><NativeTransferOperationProvider>{children}</NativeTransferOperationProvider></QueryClientProvider>
+}
+function Wrapper({ children }: { children: ReactNode }) {
+  return <OperationWrapper><TransferDraftProvider>{children}</TransferDraftProvider></OperationWrapper>
+}
+async function render(element: ReactElement) {
+  const view = renderView(element, { wrapper: Wrapper })
+  await act(async () => { await Promise.resolve() })
+  return view
+}
 
 function fill(amount = '0.1') {
   fireEvent.change(screen.getByLabelText('收款地址'), { target: { value: RECIPIENT } })
@@ -38,31 +51,37 @@ function deferred<T>() {
 
 describe('NativeTransferPanel preparation', () => {
   beforeEach(() => {
-    vi.resetAllMocks()
+    vi.restoreAllMocks(); vi.resetAllMocks(); window.localStorage.clear()
+    Object.defineProperty(navigator, 'locks', { configurable: true, value: {
+      request: async (name: string, options: LockOptions, callback: LockGrantedCallback<unknown>) => {
+        expect(options.ifAvailable).toBe(true)
+        return callback({ name, mode: 'exclusive' })
+      },
+    } })
     Object.assign(mocks.connection, { status: 'connected', address: ALICE, chainId: 11155111, connector: { uid: 'wallet-a' }, chain: { name: 'Sepolia' } })
     mocks.getBalance.mockResolvedValue(parseEther('1'))
     mocks.estimateGas.mockResolvedValue(BigInt(21000))
     mocks.estimateFeesPerGas.mockResolvedValue({ maxFeePerGas: BigInt(2000000000), maxPriorityFeePerGas: BigInt(1000000000) })
   })
 
-  it.each(['disconnected', 'connecting', 'reconnecting'])('blocks preparation during %s even with a cached address', status => {
+  it.each(['disconnected', 'connecting', 'reconnecting'])('blocks preparation during %s even with a cached address', async status => {
     mocks.connection.status = status
-    render(<NativeTransferPanel />)
+    await render(<NativeTransferPanel />)
     expect(screen.queryByRole('form')).not.toBeInTheDocument()
     expect(mocks.getBalance).not.toHaveBeenCalled()
   })
 
-  it('requires the target chain and requests a wallet switch', () => {
+  it('requires the target chain and requests a wallet switch', async () => {
     Object.assign(mocks.connection, { chainId: 1, chain: { name: 'Ethereum' } })
-    render(<NativeTransferPanel />)
+    await render(<NativeTransferPanel />)
     expect(screen.queryByRole('form')).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '切换到 Sepolia' }))
     expect(mocks.switchChain).toHaveBeenCalledWith({ chainId: 11155111 })
     expect(mocks.getBalance).not.toHaveBeenCalled()
   })
 
-  it('validates address and decimal precision without querying the network', () => {
-    render(<NativeTransferPanel />)
+  it('validates address and decimal precision without querying the network', async () => {
+    await render(<NativeTransferPanel />)
     preview()
     expect(screen.getByText('请输入收款地址')).toBeInTheDocument()
     expect(screen.getByText('请输入 ETH 数量')).toBeInTheDocument()
@@ -73,7 +92,7 @@ describe('NativeTransferPanel preparation', () => {
   })
 
   it('queries only on preview and reviews the exact account, recipient, integer value and fee budget', async () => {
-    render(<NativeTransferPanel />)
+    await render(<NativeTransferPanel />)
     fill()
     expect(mocks.getBalance).not.toHaveBeenCalled()
     preview()
@@ -90,7 +109,7 @@ describe('NativeTransferPanel preparation', () => {
 
   it.each([parseEther('0.1'), parseEther('0.1') + BigInt(1)])('does not preview when balance %s cannot cover amount plus gas', async balance => {
     mocks.getBalance.mockResolvedValue(balance)
-    render(<NativeTransferPanel />)
+    await render(<NativeTransferPanel />)
     fill()
     preview()
     expect(await screen.findByRole('alert')).toHaveTextContent('需同时覆盖转账金额和网络费')
@@ -99,7 +118,7 @@ describe('NativeTransferPanel preparation', () => {
 
   it.each(['getBalance', 'estimateGas', 'estimateFeesPerGas'] as const)('fails closed on %s errors and permits a fresh attempt', async method => {
     mocks[method].mockRejectedValueOnce(new Error('private RPC endpoint'))
-    render(<NativeTransferPanel />)
+    await render(<NativeTransferPanel />)
     fill()
     preview()
     expect(await screen.findByRole('alert')).not.toHaveTextContent('private RPC endpoint')
@@ -109,7 +128,7 @@ describe('NativeTransferPanel preparation', () => {
   })
 
   it('drops a completed review immediately when the amount changes', async () => {
-    render(<NativeTransferPanel />)
+    await render(<NativeTransferPanel />)
     fill()
     preview()
     await screen.findByRole('region', { name: '复核 ETH 转账' })
@@ -122,7 +141,7 @@ describe('NativeTransferPanel preparation', () => {
   it('ignores a late response after the draft changes', async () => {
     const gas = deferred<bigint>()
     mocks.estimateGas.mockReturnValueOnce(gas.promise)
-    render(<NativeTransferPanel />)
+    await render(<NativeTransferPanel />)
     fill()
     preview()
     await waitFor(() => expect(mocks.estimateGas).toHaveBeenCalledTimes(1))
@@ -135,7 +154,7 @@ describe('NativeTransferPanel preparation', () => {
   })
 
   it('keeps the draft but drops the review on account, connector and chain changes', async () => {
-    const { rerender } = render(<NativeTransferPanel />)
+    const { rerender } = await render(<NativeTransferPanel />)
     fill()
     preview()
     await screen.findByRole('region', { name: '复核 ETH 转账' })
@@ -164,7 +183,7 @@ describe('NativeTransferPanel preparation', () => {
   it('checks the live SDK account before accepting an asynchronous result', async () => {
     const balance = deferred<bigint>()
     mocks.getBalance.mockReturnValueOnce(balance.promise)
-    render(<NativeTransferPanel />)
+    await render(<NativeTransferPanel />)
     fill()
     preview()
     // 模拟钱包状态已变化，但 React 尚未完成该次渲染。
@@ -177,12 +196,12 @@ describe('NativeTransferPanel preparation', () => {
   it('does not accept a pending response after unmount or restore a review on remount', async () => {
     const balance = deferred<bigint>()
     mocks.getBalance.mockReturnValueOnce(balance.promise)
-    const view = render(<NativeTransferPanel />)
+    const view = await render(<NativeTransferPanel />)
     fill()
     preview()
     view.unmount()
     await act(async () => { balance.resolve(parseEther('1')) })
-    render(<NativeTransferPanel />)
+    await render(<NativeTransferPanel />)
     expect(screen.getByLabelText('ETH 数量')).toHaveValue('')
     expect(screen.queryByRole('region', { name: '复核 ETH 转账' })).not.toBeInTheDocument()
     expect(mocks.estimateGas).not.toHaveBeenCalled()
@@ -190,7 +209,8 @@ describe('NativeTransferPanel preparation', () => {
 
   it('keeps only the draft when navigating away and back within the shared layout', async () => {
     function Route({ send }: { send: boolean }) { return <TransferDraftProvider>{send ? <NativeTransferPanel /> : <p>总览</p>}</TransferDraftProvider> }
-    const view = renderView(<Route send />)
+    const view = renderView(<Route send />, { wrapper: OperationWrapper })
+    await screen.findByLabelText('收款地址')
     fill()
     preview()
     await screen.findByRole('region', { name: '复核 ETH 转账' })
@@ -205,7 +225,7 @@ describe('NativeTransferPanel preparation', () => {
     writeNativeTransferOperation(window.localStorage, { version: 1, id: 'interrupted-send', stage: 'awaiting-wallet', account: ALICE, recipient: RECIPIENT, chainId: 11155111, value: '100000000000000000', createdAt: 1000 })
     mocks.connection.address = RECIPIENT
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
-    renderView(<TransferDraftProvider><NativeTransferStatus /><NativeTransferPanel /></TransferDraftProvider>)
+    renderView(<TransferDraftProvider><NativeTransferStatus /><NativeTransferPanel /></TransferDraftProvider>, { wrapper: OperationWrapper })
     expect(await screen.findByText(`原交易付款账户：${ALICE}`)).toBeInTheDocument()
     expect(screen.getByText(`原交易收款地址：${RECIPIENT}`)).toBeInTheDocument()
     expect(screen.getByLabelText('本次交易 Hash')).toBeInTheDocument()
@@ -217,5 +237,21 @@ describe('NativeTransferPanel preparation', () => {
     expect(await screen.findByRole('form', { name: 'ETH 转账准备' })).toBeInTheDocument()
     expect(readNativeTransferOperation(window.localStorage)).toBeNull()
     confirm.mockRestore()
+  })
+
+  it('offers retry and confirmed cleanup for unreadable records without enabling a new transfer early', async () => {
+    window.localStorage.setItem('bullet:eth-operation:v1', '{invalid')
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    await render(<><NativeTransferStatus /><NativeTransferPanel /></>)
+    expect(screen.getByText('交易记录暂不可用')).toBeInTheDocument()
+    expect(screen.queryByRole('form', { name: 'ETH 转账准备' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '重新读取记录' }))
+    expect(screen.getByText('交易记录暂不可用')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '核对钱包后清理损坏记录' }))
+    expect(window.localStorage.getItem('bullet:eth-operation:v1')).toBe('{invalid')
+    confirm.mockReturnValue(true)
+    fireEvent.click(screen.getByRole('button', { name: '核对钱包后清理损坏记录' }))
+    expect(await screen.findByRole('form', { name: 'ETH 转账准备' })).toBeInTheDocument()
+    expect(window.localStorage.getItem('bullet:eth-operation:v1')).toBeNull()
   })
 })

@@ -4,6 +4,14 @@
 
 ## 当前目标
 
+当前主线已收敛为 Wallet-connected DApp 的普通 ETH 转账：连接钱包、核对账户和链、准备草稿、Review、钱包确认、Hash、手动查询 Receipt 与刷新恢复。下面 Milestone 2–5 的内容保留为历史，不据此恢复批量、AI 或其他暂缓功能。新版 UI 与迁移进度以 `docs/PORTFOLIO_MIGRATION.md` 为准。
+
+2026-11-20 完成 ETH 转账审计修复：草稿留在 Portfolio 布局，交易控制器移到应用级；Web Locks 在同源页面之间保护发送、查询及清理，并在锁内重读记录；`storage` 事件同步其他标签页的交易标识。恢复状态与运行任务分开表达，读取失败提供重试及确认后的损坏记录清理。成功与 Revert 回执都会使原链相关地址的 ETH 余额缓存失效。没有 Hash 时仍须核对钱包，不自动重发；回执仍为手动查询。浏览器不支持 Web Locks 或无法安全访问存储时阻止发送。
+
+本轮验证：430 项单元／组件测试通过，2 项真实 PostgreSQL／Redis 集成测试显式跳过；TypeScript、ESLint、Diff 检查与 Next.js 16.4.6 Webpack production build 通过；4 项 Chromium E2E 通过，包含真实浏览器跨标签页互斥和退出 Portfolio 布局后返回接收 Hash。钱包及 RPC 为受控 fixture，没有发送真实交易。用户已有的 `AGENTS.md`、Skills 和两份未跟踪产品文档不纳入本轮修复。
+
+## 历史里程碑目标
+
 Milestone 2 / Batch C、Milestone 3 和 Milestone 4 的本地代码阶段已经完成。按用户决定，学习暂缓但不删除。Milestone 5 第一批本地发布验证也已完成：正式产品文案、standalone 产物 E2E、CI 浏览器门禁、依赖升级和有期限的精确安全例外均已落地。下一批处理架构图、数据流和威胁模型；真实钱包、测试网、远端 CI、监控和部署证据仍必须在对应环境产生，不能由本地代码冒充。
 
 Milestone 4 对用户属于新的知识领域，已建立独立延后课程 `docs/learning/MILESTONE_4_COURSE.md`。当前优先完成项目；用户下次要求“学习第四阶段”时从该课程第 1 课开始，用具象场景 → 业界边界 → 项目代码 → 小练习的顺序讲解。远端工作流、Branch Protection、真实恢复演练与告警送达仍需要推送和部署平台证据。

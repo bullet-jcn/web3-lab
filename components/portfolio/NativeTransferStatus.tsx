@@ -1,6 +1,6 @@
 'use client'
 
-import { useTransferDraft } from './TransferDraftProvider'
+import { useNativeTransferController } from './NativeTransferOperationProvider'
 import { Button } from '@/components/ui/button'
 import { TransactionExplorerLink } from '@/components/token/TransactionExplorerLink'
 import { formatEther } from 'viem'
@@ -8,14 +8,29 @@ import { useState } from 'react'
 import { Input } from '@/components/ui/input'
 
 export function NativeTransferStatus() {
-  const { submission } = useTransferDraft()
-  const { operation, notice, busy } = submission
+  const submission = useNativeTransferController()
+  const { operation, notice, busy, task, restoreState } = submission
   const [recoveryHash, setRecoveryHash] = useState('')
-  const [recovering, setRecovering] = useState(false)
-  if (!operation && !notice) return null
-  const label = !operation ? '' : operation.stage === 'awaiting-wallet' ? busy ? recovering ? '正在核对交易' : '等待钱包确认' : '提交结果待核对'
-    : operation.stage === 'confirmed' ? '链上执行成功' : operation.stage === 'reverted' ? '链上执行失败' : '已提交，待查询链上结果'
+  if (!operation && !notice && restoreState === 'ready') return null
+  let label = '已提交，待查询链上结果'
+  if (operation?.stage === 'awaiting-wallet') {
+    label = '提交结果待核对'
+    if (task === 'wallet') label = '等待钱包确认'
+    if (task === 'receipt') label = '正在核对交易'
+  }
+  if (operation?.stage === 'confirmed') label = '链上执行成功'
+  if (operation?.stage === 'reverted') label = '链上执行失败'
   return <section aria-label="ETH 交易状态" className="mb-6 space-y-3 rounded-2xl border p-5 text-sm" aria-live="polite">
+    {restoreState === 'loading' && <p>正在读取转账记录…</p>}
+    {restoreState === 'error' && <div className="space-y-3">
+      <h2 className="font-semibold">交易记录暂不可用</h2>
+      <div className="flex flex-wrap gap-3">
+        <Button variant="outline" disabled={busy} onClick={submission.restore}>重新读取记录</Button>
+        <Button variant="outline" disabled={busy} onClick={() => {
+          if (window.confirm('请先取消仍在等待的钱包请求并核对钱包活动。仅清理无法读取的本地记录，不会取消链上交易；新出现的有效记录会保留。确认清理？')) void submission.clearUnreadableRecord()
+        }}>核对钱包后清理损坏记录</Button>
+      </div>
+    </div>}
     {operation && <>
       <h2 className="font-semibold">{label}</h2>
       <p className="break-all font-mono">原交易付款账户：{operation.account}</p>
@@ -24,13 +39,13 @@ export function NativeTransferStatus() {
       <p>{formatEther(BigInt(operation.value))} ETH</p>
       {'hash' in operation && <>
         <TransactionExplorerLink chainId={operation.chainId} hash={operation.hash} label="查看交易" />
-        <Button variant="outline" disabled={busy} onClick={() => { void submission.checkReceipt() }}>{busy ? '正在查询…' : '查询链上结果'}</Button>
+        <Button variant="outline" disabled={busy} onClick={() => { void submission.checkReceipt() }}>{task === 'receipt' ? '正在查询…' : '查询链上结果'}</Button>
       </>}
-      {operation.stage === 'awaiting-wallet' && !busy && <div className="space-y-3">
-        <p>刷新时尚未保存 Hash，当前无法判断是否已发送。请先核对钱包活动，本页不会自动重发。</p>
-        <form className="space-y-2" onSubmit={async event => {
-          event.preventDefault(); setRecovering(true)
-          try { await submission.checkReceipt(recoveryHash) } finally { setRecovering(false) }
+      {operation.stage === 'awaiting-wallet' && !busy && restoreState === 'ready' && <div className="space-y-3">
+        <p>尚未获得交易 Hash，当前无法判断是否已发送。请先核对钱包活动，本页不会自动重发。</p>
+        <form className="space-y-2" onSubmit={event => {
+          event.preventDefault()
+          void submission.checkReceipt(recoveryHash)
         }}>
           <label htmlFor="eth-recovery-hash" className="block">本次交易 Hash</label>
           <Input id="eth-recovery-hash" autoComplete="off" spellCheck={false} placeholder="从钱包活动复制 0x…" value={recoveryHash} onChange={event => setRecoveryHash(event.target.value)} />
@@ -38,12 +53,12 @@ export function NativeTransferStatus() {
           <Button type="submit" variant="outline">核对并恢复查询</Button>
         </form>
         <Button variant="outline" onClick={() => {
-          if (window.confirm('请先取消钱包中仍在等待的请求，并核对钱包活动。仅清除本地记录不会取消可能已发送的链上交易。确认清除？')) submission.discardUnresolved()
+          if (window.confirm('请先取消钱包中仍在等待的请求，并核对钱包活动。仅清除本地记录不会取消可能已发送的链上交易。确认清除？')) void submission.discardUnresolved()
         }}>已核对钱包，清除本地记录</Button>
       </div>}
       {['confirmed', 'reverted'].includes(operation.stage) && <>
         <p className="text-xs text-muted-foreground">结果依据当前查询到的区块回执，尚不等于最终确定性。</p>
-        <Button variant="outline" onClick={submission.finish} disabled={busy}>开始新的转账</Button>
+        <Button variant="outline" onClick={() => { void submission.finish() }} disabled={busy}>开始新的转账</Button>
       </>}
     </>}
     {notice && <p role="alert" className="text-sm text-destructive">{notice}</p>}

@@ -16,7 +16,7 @@ type FixtureWindow = Window & {
   }
 }
 
-test('connects, isolates account and chain data, restores after refresh, and never requests SIWE', async ({ page }) => {
+test('connects, isolates account and chain data, restores after refresh, and never requests SIWE', async ({ page, context }) => {
   const authRequests: string[] = []
   let failRpc = false
   page.on('request', request => {
@@ -25,7 +25,7 @@ test('connects, isolates account and chain data, restores after refresh, and nev
   })
 
   // A deterministic test provider, not a real wallet or proof of wallet interoperability.
-  await page.addInitScript(({ alice }) => {
+  await context.addInitScript(({ alice }) => {
     const hash = `0x${'a'.repeat(64)}`
     let finishSend: (() => void) | undefined
     const listeners = new Map<string, Set<(...args: unknown[]) => void>>()
@@ -76,7 +76,7 @@ test('connects, isolates account and chain data, restores after refresh, and nev
     announce()
   }, { alice: ALICE })
 
-  await page.route('**/*', async route => {
+  await context.route('**/*', async route => {
     const request = route.request()
     if (request.method() !== 'POST' || new URL(request.url()).hostname === '127.0.0.1') return route.continue()
     let body: { id: number; method: string; params: unknown[] } | Array<{ id: number; method: string; params: unknown[] }>
@@ -220,12 +220,28 @@ test('connects, isolates account and chain data, restores after refresh, and nev
   await page.getByRole('button', { name: '预览转账', exact: true }).click()
   await page.getByRole('button', { name: '确认并请求钱包' }).click()
   await expect(status).toContainText('等待钱包确认')
+  // 真实浏览器锁与 storage 事件：另一标签页不能清掉仍在等待钱包的标记。
+  const other = await context.newPage()
+  await other.goto('/portfolio/send')
+  const otherStatus = other.getByRole('region', { name: 'ETH 交易状态' })
+  await expect(otherStatus).toContainText('提交结果待核对')
+  other.once('dialog', dialog => { void dialog.accept() })
+  await other.getByRole('button', { name: '已核对钱包，清除本地记录' }).click()
+  await expect(otherStatus).toContainText('另一个页面正在处理交易')
+  expect(await other.evaluate(() => JSON.parse(localStorage.getItem('bullet:eth-operation:v1')!).stage)).toBe('awaiting-wallet')
+  // 离开 Portfolio 布局再返回，原控制器和等待钱包的任务都应继续存在。
+  await page.getByRole('link', { name: '支持', exact: true }).click()
+  await expect(page).toHaveURL(/\/support$/)
+  await page.goBack()
+  await expect(status).toContainText('等待钱包确认')
   await page.getByRole('link', { name: '总览', exact: true }).click()
   await page.evaluate(() => { const wallet = (window as unknown as FixtureWindow).__portfolioWallet; wallet.setAccount('0x2222222222222222222222222222222222222222'); wallet.setChain('0x1'); wallet.finishSend() })
   await page.getByRole('link', { name: '发送 ETH', exact: true }).click()
   await expect(status).toContainText('已提交')
   await expect(status).toContainText(ALICE)
   await expect(status).toContainText('Sepolia')
+  await expect(otherStatus).toContainText('已提交')
+  await other.close()
   await page.reload()
   await expect(status).toContainText('已提交')
   expect((await page.evaluate(() => (window as unknown as FixtureWindow).__portfolioWallet.methods)).filter(method => method === 'eth_sendTransaction')).toHaveLength(0)

@@ -196,6 +196,28 @@ Ox Tempo Webpack warning remains. No dependencies, environment settings or relea
   检查通过，包含请求钱包后立刻刷新、手工 Hash 恢复、原账户/链核对与不自动重发。
   本次未重复全量测试，基线为 d2b21be 的 417 项通过；浏览器使用受控钱包/RPC。
 
+## ETH 可靠性审计修复（2026-11-20）
+
+- `TransferDraftProvider` 仅持有收款地址和金额，继续位于 Portfolio 布局；Review 仍属于表单，
+  输入、账户、链或连接器变化后作废。`NativeTransferOperationProvider` 位于应用的 Wagmi／Query
+  Provider 内，离开 Portfolio 进入支持页面再返回，也不会重建正在等待钱包的控制器。
+- `restoreState` 表达读取记录的 loading／ready／error；`task` 表达 validating／wallet／receipt／
+  clearing，`busy` 从 task 派生。状态组件不再另存 recovering 来猜测当前业务阶段。
+- Web Locks 使用同源的固定操作键和 ifAvailable；锁持续到本次钱包请求或查询结束，不排队
+  自动发送。拿锁后重读记录，已有操作就恢复，不能覆盖。清理也遵守同一把锁，并核对记录 ID；
+  其他页面正在等待钱包时无法清理标记。页面销毁会释放浏览器锁，本地标记仍阻止自动重发。
+- storage 事件只同步展示，不承担互斥。保存 Hash 失败时保留内存 Hash，其他页面的旧记录
+  不能覆盖它。原存储 schema／key 保持兼容，不加入新的持久化框架或依赖。
+- 记录读取失败时显示重试与确认清理入口。清理前再次检查：如果已经出现有效记录，则恢复它，
+  不删除其他页面刚保存的操作。存储或 Web Locks 不可用时阻止发送；部署要求 HTTPS，localhost
+  可用于本地开发。删除本地记录不取消链上交易。
+- Receipt 仍手动查询。成功和 Revert 都使原链发送方及接收方的 ETH 余额 Query 失效，不根据
+  当前已切换的钱包账户去刷新错误对象；回执查询失败仍保留原操作及 Hash。
+- 验证：430 项测试通过、2 项真实服务集成跳过，TypeScript／ESLint／Diff 与 Webpack 构建通过；
+  4 项 Chromium E2E 通过，增加实际跨标签页锁、storage 同步及退出共享布局再返回的回归。
+  E2E 使用受控钱包／RPC，未验证真实 MetaMask 互操作或真实链上发送。既有 Viem/Ox Tempo
+  构建 warning 保留，未为消除它引入额外依赖。
+
 ## 学习协作约定与连接状态索引（历史：2026-11-19，36ca945）
 
 - 每次保持一个模块、小范围改动；先理解业务规则，再迁移普通转账，不恢复高级功能。
