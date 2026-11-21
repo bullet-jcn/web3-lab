@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { decodeFunctionData, encodeAbiParameters, encodeFunctionResult, erc20Abi, multicall3Abi, type Hex } from 'viem'
+import { decodeFunctionData, encodeAbiParameters, encodeEventTopics, encodeFunctionData, encodeFunctionResult, erc20Abi, multicall3Abi, type Hex } from 'viem'
 import { SEPOLIA_USDC_ASSET } from '../lib/assetRegistry'
 
 const ALICE = '0x1111111111111111111111111111111111111111'
@@ -14,6 +14,7 @@ type FixtureWindow = Window & {
     rejectSend: boolean
     finishSend(): void
     methods: string[]
+    transactions: Array<Record<string, unknown>>
   }
 }
 
@@ -23,6 +24,8 @@ test('connects, isolates account and chain data, restores after refresh, and nev
   let receiptReady = false
   let blockNumber = 16
   const tokenCalls: Array<{ to: string; from?: string; data: Hex }> = []
+  let tokenMode = false
+  const tokenData = encodeFunctionData({ abi: erc20Abi, functionName: 'transfer', args: [BOB, BigInt(1250000)] })
   page.on('request', request => {
     const pathname = new URL(request.url()).pathname
     if (pathname.startsWith('/api/auth/')) authRequests.push(pathname)
@@ -41,6 +44,7 @@ test('connects, isolates account and chain data, restores after refresh, and nev
       rejectSend: false,
       finishSend() { finishSend?.() },
       methods: [] as string[],
+      transactions: [] as Array<Record<string, unknown>>,
       setAccount(address: string) { localStorage.setItem('fixture-account', address); emit('accountsChanged', [address]) },
       setChain(chainId: string) { localStorage.setItem('fixture-chain', chainId); emit('chainChanged', chainId) },
     }
@@ -52,7 +56,7 @@ test('connects, isolates account and chain data, restores after refresh, and nev
         return provider
       },
       removeListener(event: string, listener: (...args: unknown[]) => void) { listeners.get(event)?.delete(listener); return provider },
-      async request({ method, params }: { method: string; params?: Array<{ chainId?: string }> }) {
+      async request({ method, params }: { method: string; params?: Array<{ chainId?: string; to?: string; data?: string; value?: string; from?: string }> }) {
         fixture.methods.push(method)
         if (['eth_requestAccounts', 'wallet_requestPermissions'].includes(method)) {
           if (fixture.rejectConnection) throw Object.assign(new Error('User rejected the request'), { code: 4001 })
@@ -61,6 +65,7 @@ test('connects, isolates account and chain data, restores after refresh, and nev
         }
         if (method === 'eth_accounts') return accounts()
         if (method === 'eth_sendTransaction') {
+          fixture.transactions.push(params?.[0] ?? {})
           if (fixture.rejectSend) throw Object.assign(new Error('User rejected the request'), { code: 4001 })
           if (fixture.holdSend) return new Promise<string>(resolve => { finishSend = () => resolve(hash) })
           return hash
@@ -113,8 +118,11 @@ test('connects, isolates account and chain data, restores after refresh, and nev
       else if (call.method === 'eth_estimateGas') result = (call.params[0] as { to: string }).to.toLowerCase() === SEPOLIA_USDC_ASSET.address.toLowerCase() ? '0xc350' : '0x5208'
       else if (call.method === 'eth_maxPriorityFeePerGas') result = '0x3b9aca00'
       else if (call.method === 'eth_getBlockByNumber') result = { baseFeePerGas: '0x3b9aca00', number: '0x10', gasLimit: '0x1c9c380', gasUsed: '0x5208', timestamp: '0x1', transactions: [] }
-      else if (call.method === 'eth_getTransactionByHash') result = { hash: call.params[0], from: ALICE, to: BOB, value: `0x${BigInt('10000000000000000').toString(16)}`, nonce: '0x0', gas: '0x5208', input: '0x', type: '0x2', blockNumber: '0x10', transactionIndex: '0x0' }
-      else if (call.method === 'eth_getTransactionReceipt') result = receiptReady ? { transactionHash: call.params[0], from: ALICE, to: BOB, status: '0x1', blockNumber: '0x10', transactionIndex: '0x0', gasUsed: '0x5208', cumulativeGasUsed: '0x5208', effectiveGasPrice: '0x77359400', logs: [], type: '0x2' } : null
+      else if (call.method === 'eth_getTransactionByHash') result = { hash: call.params[0], from: ALICE, to: tokenMode ? SEPOLIA_USDC_ASSET.address : BOB, value: tokenMode ? '0x0' : `0x${BigInt('10000000000000000').toString(16)}`, nonce: '0x0', gas: '0x5208', input: tokenMode ? tokenData : '0x', type: '0x2', blockNumber: '0x10', transactionIndex: '0x0' }
+      else if (call.method === 'eth_getTransactionReceipt') result = receiptReady ? {
+        transactionHash: call.params[0], from: ALICE, to: tokenMode ? SEPOLIA_USDC_ASSET.address : BOB, status: '0x1', blockNumber: '0x10', transactionIndex: '0x0', gasUsed: '0x5208', cumulativeGasUsed: '0x5208', effectiveGasPrice: '0x77359400', type: '0x2',
+        logs: tokenMode ? [{ address: SEPOLIA_USDC_ASSET.address, topics: encodeEventTopics({ abi: erc20Abi, eventName: 'Transfer', args: { from: ALICE, to: BOB } }), data: encodeAbiParameters([{ type: 'uint256' }], [BigInt(1250000)]), blockNumber: '0x10', transactionHash: call.params[0], transactionIndex: '0x0', logIndex: '0x0', removed: false }] : [],
+      } : null
       else return { jsonrpc: '2.0', id: call.id, error: { code: -32601, message: 'Unsupported fixture RPC' } }
       return { jsonrpc: '2.0', id: call.id, result }
     }
@@ -177,7 +185,7 @@ test('connects, isolates account and chain data, restores after refresh, and nev
   await expect(usdcReview).toContainText('1.25 USDC')
   await expect(usdcReview).toContainText(SEPOLIA_USDC_ASSET.address)
   await expect(usdcReview).toContainText(BOB)
-  await expect(usdcReview.getByRole('button', { name: 'USDC 发送暂未开放' })).toBeDisabled()
+  await expect(usdcReview.getByRole('button', { name: '前往钱包确认' })).toBeEnabled()
   expect(tokenCalls).toHaveLength(1)
   expect(tokenCalls[0].to.toLowerCase()).toBe(SEPOLIA_USDC_ASSET.address.toLowerCase())
   expect(tokenCalls[0].from?.toLowerCase()).toBe(ALICE)
@@ -271,7 +279,7 @@ test('connects, isolates account and chain data, restores after refresh, and nev
   await expect(review).toBeVisible()
   await page.evaluate(() => { (window as unknown as FixtureWindow).__portfolioWallet.rejectSend = true })
   await page.getByRole('button', { name: '前往钱包确认' }).click()
-  const status = page.getByRole('region', { name: 'ETH 交易状态' })
+  const status = page.getByRole('region', { name: '转账状态' })
   await expect(status).toContainText('你已取消钱包确认')
   expect(await page.evaluate(() => localStorage.getItem('bullet:eth-operation:v1'))).toBeNull()
   await page.evaluate(() => { const wallet = (window as unknown as FixtureWindow).__portfolioWallet; wallet.rejectSend = false; wallet.holdSend = true })
@@ -281,7 +289,7 @@ test('connects, isolates account and chain data, restores after refresh, and nev
   // 真实浏览器锁与 storage 事件：另一标签页不能清掉仍在等待钱包的标记。
   const other = await context.newPage()
   await other.goto('/portfolio/send')
-  const otherStatus = other.getByRole('region', { name: 'ETH 交易状态' })
+  const otherStatus = other.getByRole('region', { name: '转账状态' })
   await expect(otherStatus).toContainText('提交结果待核对')
   other.once('dialog', dialog => { void dialog.accept() })
   await other.getByRole('button', { name: '已核对钱包，清除本地记录' }).click()
@@ -326,6 +334,33 @@ test('connects, isolates account and chain data, restores after refresh, and nev
   expect((await page.evaluate(() => (window as unknown as FixtureWindow).__portfolioWallet.methods)).filter(method => method === 'eth_sendTransaction')).toHaveLength(0)
   await page.getByRole('button', { name: '开始新的转账' }).click()
   await expect(page.getByRole('form', { name: 'ETH 转账准备' })).toBeVisible()
+  // 同一控制器的 USDC 路径：核对实际钱包参数、刷新后等待原链回执及 Transfer 事件。
+  tokenMode = true
+  receiptReady = false
+  await page.evaluate(() => { (window as unknown as FixtureWindow).__portfolioWallet.holdSend = false })
+  await page.getByRole('combobox', { name: '发送资产' }).selectOption('usdc')
+  await page.getByLabel('收款地址', { exact: true }).fill(BOB)
+  await page.getByLabel('USDC 数量').fill('1.25')
+  await page.getByRole('button', { name: '预览 USDC 转账' }).click()
+  await page.getByRole('button', { name: '前往钱包确认' }).click()
+  await expect(status).toContainText('等待链上确认')
+  await expect(status).toContainText('1.25 USDC')
+  const sent = await page.evaluate(() => (window as unknown as FixtureWindow).__portfolioWallet.transactions.at(-1))
+  expect(String(sent?.to).toLowerCase()).toBe(SEPOLIA_USDC_ASSET.address.toLowerCase())
+  expect(sent?.from).toBe(ALICE)
+  expect(sent?.value).toBe('0x0')
+  expect(sent?.data).toBe(tokenData)
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('bullet:eth-operation:v1')!))).toMatchObject({ version: 2, kind: 'erc20', amount: '1250000', tokenAddress: SEPOLIA_USDC_ASSET.address })
+  await page.reload()
+  await expect(status).toContainText('等待链上确认')
+  await page.evaluate(() => { const wallet = (window as unknown as FixtureWindow).__portfolioWallet; wallet.setAccount('0x2222222222222222222222222222222222222222'); wallet.setChain('0x1') })
+  receiptReady = true
+  await expect(status).toContainText('链上执行成功')
+  await expect(status).toContainText(ALICE)
+  await expect(status).toContainText('1.25 USDC')
+  expect((await page.evaluate(() => (window as unknown as FixtureWindow).__portfolioWallet.methods)).filter(method => method === 'eth_sendTransaction')).toHaveLength(0)
+  await page.getByRole('button', { name: '开始新的转账' }).click()
+  await expect(status).toHaveCount(0)
   expect(authRequests).toEqual([])
   await page.getByRole('button', { name: '管理钱包' }).click()
   await page.getByRole('button', { name: '断开连接', exact: true }).click()

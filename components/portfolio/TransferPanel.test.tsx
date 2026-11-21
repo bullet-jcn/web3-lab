@@ -5,9 +5,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { BaseError, ContractFunctionRevertedError, erc20Abi, parseEther } from 'viem'
 import { TransferAssetSelect, TransferPanel as Panel } from './TransferPanel'
 import { TransferDraftProvider } from './TransferDraftProvider'
-import { NativeTransferStatus } from './NativeTransferStatus'
-import { NativeTransferOperationProvider } from './NativeTransferOperationProvider'
-import { readNativeTransferOperation, writeNativeTransferOperation } from '@/lib/nativeTransferOperationStorage'
+import { TransferStatus } from './TransferStatus'
+import { TransferOperationProvider } from './TransferOperationProvider'
+import { readTransferOperation } from '@/lib/transferOperationStorage'
 import { SEPOLIA_USDC_ASSET } from '@/lib/assetRegistry'
 
 const ALICE = '0x1111111111111111111111111111111111111111'
@@ -34,7 +34,7 @@ vi.mock('wagmi/actions', () => ({ getConnection: () => mocks.connection }))
 
 function OperationWrapper({ children }: { children: ReactNode }) {
   const [queryClient] = useState(() => new QueryClient())
-  return <QueryClientProvider client={queryClient}><NativeTransferOperationProvider>{children}</NativeTransferOperationProvider></QueryClientProvider>
+  return <QueryClientProvider client={queryClient}><TransferOperationProvider>{children}</TransferOperationProvider></QueryClientProvider>
 }
 function Wrapper({ children }: { children: ReactNode }) {
   return <OperationWrapper><TransferDraftProvider>{children}</TransferDraftProvider></OperationWrapper>
@@ -268,27 +268,27 @@ describe('TransferPanel preparation', () => {
   })
 
   it('shows recovery instead of a misleading disabled new form, and requires confirmation before clearing', async () => {
-    writeNativeTransferOperation(window.localStorage, { version: 1, id: 'interrupted-send', stage: 'awaiting-wallet', account: ALICE, recipient: RECIPIENT, chainId: 11155111, value: '100000000000000000', createdAt: 1000 })
+    window.localStorage.setItem('bullet:eth-operation:v1', JSON.stringify({ version: 1, id: 'interrupted-send', stage: 'awaiting-wallet', account: ALICE, recipient: RECIPIENT, chainId: 11155111, value: '100000000000000000', createdAt: 1000 }))
     mocks.connection.address = RECIPIENT
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
-    renderView(<TransferDraftProvider><NativeTransferStatus /><TransferPanel /></TransferDraftProvider>, { wrapper: OperationWrapper })
+    renderView(<TransferDraftProvider><TransferStatus /><TransferPanel /></TransferDraftProvider>, { wrapper: OperationWrapper })
     expect(await screen.findByText(`原交易付款账户：${ALICE}`)).toBeInTheDocument()
     expect(screen.getByText(`原交易收款地址：${RECIPIENT}`)).toBeInTheDocument()
     expect(screen.getByLabelText('本次交易 Hash')).toBeInTheDocument()
     expect(screen.queryByRole('form', { name: 'ETH 转账准备' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '已核对钱包，清除本地记录' }))
-    expect(readNativeTransferOperation(window.localStorage)).not.toBeNull()
+    expect(readTransferOperation(window.localStorage)).not.toBeNull()
     confirm.mockReturnValue(true)
     fireEvent.click(screen.getByRole('button', { name: '已核对钱包，清除本地记录' }))
     expect(await screen.findByRole('form', { name: 'ETH 转账准备' })).toBeInTheDocument()
-    expect(readNativeTransferOperation(window.localStorage)).toBeNull()
+    expect(readTransferOperation(window.localStorage)).toBeNull()
     confirm.mockRestore()
   })
 
   it('offers retry and confirmed cleanup for unreadable records without enabling a new transfer early', async () => {
     window.localStorage.setItem('bullet:eth-operation:v1', '{invalid')
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
-    await render(<><NativeTransferStatus /><TransferPanel /></>)
+    await render(<><TransferStatus /><TransferPanel /></>)
     expect(screen.getByText('交易记录暂不可用')).toBeInTheDocument()
     expect(screen.queryByRole('form', { name: 'ETH 转账准备' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '重新读取记录' }))
@@ -325,10 +325,9 @@ describe('TransferPanel preparation', () => {
     expect(mocks.simulateContract).toHaveBeenCalledWith(expect.objectContaining(expected))
     expect(mocks.estimateContractGas).toHaveBeenCalledWith(expect.objectContaining(expected))
     expect(mocks.tokenBalanceOptions).toHaveBeenCalledWith(expect.objectContaining({ chainId: 11155111, address: SEPOLIA_USDC_ASSET.address, functionName: 'balanceOf', args: [ALICE] }))
-    expect(screen.getByRole('button', { name: 'USDC 发送暂未开放' })).toBeDisabled()
-    expect(screen.queryByRole('button', { name: '前往钱包确认' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '前往钱包确认' })).toBeEnabled()
     await waitFor(() => expect(screen.getByRole('heading', { name: '复核 USDC 转账' })).toHaveFocus())
-    expect(readNativeTransferOperation(window.localStorage)).toBeNull()
+    expect(readTransferOperation(window.localStorage)).toBeNull()
   })
 
   it('rejects excess decimal places locally before requesting preflight data', async () => {

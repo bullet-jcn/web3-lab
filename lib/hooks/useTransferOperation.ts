@@ -2,32 +2,33 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { isHash, TransactionReceiptNotFoundError, WaitForTransactionReceiptTimeoutError } from 'viem'
+import { encodeFunctionData, erc20Abi, isHash, TransactionReceiptNotFoundError, WaitForTransactionReceiptTimeoutError } from 'viem'
 import { useConfig, usePublicClient } from 'wagmi'
 import { getConnection, sendTransaction } from 'wagmi/actions'
-import { getBalanceQueryKey } from 'wagmi/query'
+import { getBalanceQueryKey, readContractQueryKey } from 'wagmi/query'
 import { WRITE_CHAIN } from '@/lib/chains'
 import { isWalletConnectionReady } from '@/lib/walletConnection'
 import { resolveNativeTransferBudget } from '@/lib/nativeTransferBudget'
-import type { NativeTransferReview } from '@/lib/transferReview'
-import { NATIVE_OPERATION_KEY, readNativeTransferOperation, writeNativeTransferOperation, type NativeTransferOperation } from '@/lib/nativeTransferOperationStorage'
-import { NativeTransferReceiptMismatchError, waitForNativeTransferReceipt, type NativeTransferReceiptResult } from '@/lib/nativeTransferReceipt'
+import type { TransferReview } from '@/lib/transferReview'
+import { getSupportedErc20Asset } from '@/lib/assetRegistry'
+import { TRANSFER_OPERATION_KEY, readTransferOperation, writeTransferOperation, type TransferOperation } from '@/lib/transferOperationStorage'
+import { matchesTransfer, transferPayload, verifyTransferReceipt, TransferReceiptMismatchError, waitForTransferReceipt, type TransferReceiptResult } from '@/lib/transferReceipt'
 
 type RestoreState = 'loading' | 'ready' | 'error'
 type TransferTask = 'idle' | 'validating' | 'wallet' | 'receipt' | 'clearing'
 
-export interface NativeTransferController {
-  operation: NativeTransferOperation | null
+export interface TransferController {
+  operation: TransferOperation | null
   restoreState: RestoreState
   task: TransferTask
   busy: boolean
   notice: string | null
   trackingState: 'idle' | 'waiting' | 'paused'
-  trackingMismatch: boolean
+  trackingIssue: 'identity' | 'transfer-log' | null
   retryTracking(): void
   restore(): void
   clearUnreadableRecord(): Promise<void>
-  submit(review: NativeTransferReview): Promise<void>
+  submit(review: TransferReview): Promise<void>
   checkReceipt(recoveryHash?: string): Promise<void>
   finish(): Promise<void>
   discardUnresolved(): Promise<void>
@@ -42,12 +43,20 @@ function isRejected(error: unknown) {
   return false
 }
 
-export function useNativeTransferOperation(): NativeTransferController {
+function sameIntent(candidate: TransferOperation | null, item: TransferOperation) {
+  return !!candidate && candidate.id === item.id && candidate.chainId === item.chainId
+    && candidate.account.toLowerCase() === item.account.toLowerCase()
+    && candidate.recipient.toLowerCase() === item.recipient.toLowerCase() && candidate.amount === item.amount
+    && (candidate.kind === 'native' ? item.kind === 'native' : item.kind === 'erc20'
+      && candidate.assetId === item.assetId && candidate.tokenAddress.toLowerCase() === item.tokenAddress.toLowerCase() && candidate.decimals === item.decimals)
+}
+
+export function useTransferOperation(): TransferController {
   const config = useConfig()
   const client = usePublicClient({ chainId: WRITE_CHAIN.id })
   const queryClient = useQueryClient()
-  const [operation, setOperation] = useState<NativeTransferOperation | null>(null)
-  const current = useRef<NativeTransferOperation | null>(null)
+  const [operation, setOperation] = useState<TransferOperation | null>(null)
+  const current = useRef<TransferOperation | null>(null)
   const [restoreState, setRestoreState] = useState<RestoreState>('loading')
   const [task, setTask] = useState<TransferTask>('idle')
   const activeTask = useRef(false)
@@ -56,7 +65,7 @@ export function useNativeTransferOperation(): NativeTransferController {
 
   const restore = useCallback(() => {
     try {
-      const stored = readNativeTransferOperation(window.localStorage)
+      const stored = readTransferOperation(window.localStorage)
       // 可以重试读取，但不能用旧标记覆盖尚未可靠写盘的内存 Hash。
       const keepHash = unsaved.current && current.current && 'hash' in current.current
       const restored = keepHash ? current.current : stored && stored.stage !== 'awaiting-wallet' ? { ...stored, stage: 'submitted' as const } : stored
@@ -76,17 +85,17 @@ export function useNativeTransferOperation(): NativeTransferController {
     queueMicrotask(() => { if (mounted) restore() })
     const sync = (event: StorageEvent) => {
       if (!activeTask.current && event.storageArea === window.localStorage
-        && (event.key === NATIVE_OPERATION_KEY || event.key === null)) restore()
+        && (event.key === TRANSFER_OPERATION_KEY || event.key === null)) restore()
     }
     window.addEventListener('storage', sync)
     return () => { mounted = false; window.removeEventListener('storage', sync) }
   }, [restore])
 
-  const save = useCallback((next: NativeTransferOperation | null) => {
+  const save = useCallback((next: TransferOperation | null) => {
     current.current = next
     setOperation(next)
     try {
-      writeNativeTransferOperation(window.localStorage, next)
+      writeTransferOperation(window.localStorage, next)
       unsaved.current = false
       return true
     } catch {
@@ -96,22 +105,24 @@ export function useNativeTransferOperation(): NativeTransferController {
     }
   }, [])
 
-  const acceptReceipt = useCallback(async (result: NativeTransferReceiptResult, isActive: () => boolean) => {
+  const invalidateBalances = useCallback((item: TransferOperation) => {
+    for (const address of new Set([item.account, item.recipient])) {
+      void queryClient.invalidateQueries({ queryKey: getBalanceQueryKey({ address, chainId: item.chainId }) })
+      if (item.kind === 'erc20') void queryClient.invalidateQueries({ queryKey: readContractQueryKey({ address: item.tokenAddress, chainId: item.chainId, functionName: 'balanceOf', args: [address] }) })
+    }
+  }, [queryClient])
+
+  const acceptReceipt = useCallback(async (result: TransferReceiptResult, isActive: () => boolean) => {
     try {
       // 等待在锁外执行，只有落盘时短暂排队；锁内重读，防止迟到结果覆盖新操作。
-      await navigator.locks.request(NATIVE_OPERATION_KEY, { mode: 'exclusive' }, () => {
+      await navigator.locks.request(TRANSFER_OPERATION_KEY, { mode: 'exclusive' }, () => {
         const item = current.current
-        const matches = (candidate: NativeTransferOperation | null) => candidate?.id === result.watched.id
-          && candidate.account.toLowerCase() === result.watched.account.toLowerCase()
-          && candidate.chainId === result.watched.chainId && candidate.recipient.toLowerCase() === result.watched.recipient.toLowerCase()
-          && candidate.value === result.watched.value
+        const matches = (candidate: TransferOperation | null) => sameIntent(candidate, result.watched) && !!candidate
           && ('hash' in candidate ? candidate.hash === result.watched.hash : unsaved.current)
         if (!isActive() || activeTask.current || item?.stage !== 'submitted' || !matches(item)) return
-        if (!matches(readNativeTransferOperation(window.localStorage))) { restore(); return }
+        if (!matches(readTransferOperation(window.localStorage))) { restore(); return }
         if (save(result.completed)) setNotice(null)
-        for (const address of new Set([item.account, item.recipient])) {
-          void queryClient.invalidateQueries({ queryKey: getBalanceQueryKey({ address, chainId: item.chainId }) })
-        }
+        invalidateBalances(item)
       })
     } catch {
       if (isActive()) {
@@ -119,15 +130,15 @@ export function useNativeTransferOperation(): NativeTransferController {
         setNotice('无法安全保存链上结果，交易记录已保留，请重新读取。')
       }
     }
-  }, [queryClient, restore, save])
+  }, [invalidateBalances, restore, save])
 
   const tracked = operation && 'hash' in operation ? operation : null
   const trackingEnabled = restoreState === 'ready' && tracked?.stage === 'submitted' && task === 'idle' && !!client
   const receiptQuery = useQuery({
-    queryKey: ['native-transfer-receipt', tracked?.chainId, tracked?.id, tracked?.hash],
+    queryKey: ['transfer-receipt', tracked?.chainId, tracked?.id, tracked?.hash],
     enabled: trackingEnabled,
-    queryFn: ({ signal }) => waitForNativeTransferReceipt(client!, tracked!, signal),
-    retry: (count, error) => count < 1 && !(error instanceof NativeTransferReceiptMismatchError) && !(error instanceof WaitForTransactionReceiptTimeoutError),
+    queryFn: ({ signal }) => waitForTransferReceipt(client!, tracked!, signal),
+    retry: (count, error) => count < 1 && !(error instanceof TransferReceiptMismatchError) && !(error instanceof WaitForTransactionReceiptTimeoutError),
     retryDelay: 2_000, staleTime: Infinity, gcTime: 0,
     refetchOnWindowFocus: false, refetchOnReconnect: false,
   })
@@ -149,7 +160,7 @@ export function useNativeTransferOperation(): NativeTransferController {
         setNotice('当前浏览器无法提供安全的多页面交易锁，请使用支持 Web Locks 的浏览器和 HTTPS。')
         return
       }
-      await navigator.locks.request(NATIVE_OPERATION_KEY, { ifAvailable: true }, async lock => {
+      await navigator.locks.request(TRANSFER_OPERATION_KEY, { ifAvailable: true }, async lock => {
         if (!lock) {
           restore()
           setNotice('另一个页面正在处理交易，请先在原页面完成或取消钱包请求。')
@@ -166,11 +177,11 @@ export function useNativeTransferOperation(): NativeTransferController {
     }
   }
 
-  async function submit(review: NativeTransferReview) {
+  async function submit(review: TransferReview) {
     if (restoreState !== 'ready' || !client || current.current) return
     await runTask('validating', async () => {
       // 必须在跨页面锁内重读，不能依赖页面初次挂载时的“没有交易”。
-      if (readNativeTransferOperation(window.localStorage)) {
+      if (readTransferOperation(window.localStorage)) {
         restore()
         setNotice('已有交易记录，请先核对并完成原交易。')
         return
@@ -178,26 +189,57 @@ export function useNativeTransferOperation(): NativeTransferController {
       const matchingConnection = () => {
         const connection = getConnection(config)
         return isWalletConnectionReady(connection)
+          && review.chainId === WRITE_CHAIN.id && connection.address?.toLowerCase() === review.account.toLowerCase()
           && `${connection.chainId}:${connection.address?.toLowerCase()}:${connection.connector?.uid}` === review.contextKey
           ? connection : null
       }
       try {
         if (!matchingConnection()) { setNotice('账户或网络已变化，请重新预览。'); return }
-        const [balance, gas, fees] = await Promise.all([
-          client.getBalance({ address: review.account }),
-          client.estimateGas({ account: review.account, to: review.recipient, value: review.value }),
-          client.estimateFeesPerGas({ type: 'eip1559' }),
-        ])
+        let balance: bigint
+        let gas: bigint
+        let fees: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint }
+        if (review.kind === 'native') {
+          [balance, gas, fees] = await Promise.all([
+            client.getBalance({ address: review.account }),
+            client.estimateGas({ account: review.account, to: review.recipient, value: review.value }),
+            client.estimateFeesPerGas({ type: 'eip1559' }),
+          ])
+        } else {
+          const asset = getSupportedErc20Asset(review.chainId, review.assetId)
+          const parameters = { account: review.account, address: review.tokenAddress, abi: erc20Abi, functionName: 'transfer', args: [review.recipient, review.amount] } as const
+          if (!asset || asset.address.toLowerCase() !== review.tokenAddress.toLowerCase() || asset.decimals !== review.decimals
+            || encodeFunctionData(parameters).toLowerCase() !== review.data.toLowerCase()) {
+            setNotice('代币或交易内容与登记信息不一致，请重新预览。'); return
+          }
+          // Review 不授权稍后任意发送；临近钱包请求仍须用同一账户重读并模拟。
+          const [tokenBalance, decimals, nativeBalance] = await Promise.all([
+            client.readContract({ address: asset.address, abi: erc20Abi, functionName: 'balanceOf', args: [review.account] }),
+            client.readContract({ address: asset.address, abi: erc20Abi, functionName: 'decimals' }),
+            client.getBalance({ address: review.account }),
+          ])
+          if (!matchingConnection() || decimals !== asset.decimals || tokenBalance < review.amount) {
+            setNotice('账户、代币余额或精度已变化，请重新预览。'); return
+          }
+          const simulation = await client.simulateContract(parameters)
+          if (!matchingConnection() || simulation.result !== true) {
+            setNotice('代币合约未确认转账可执行，请重新预览。'); return
+          }
+          const [estimatedGas, estimatedFees] = await Promise.all([client.estimateContractGas(parameters), client.estimateFeesPerGas({ type: 'eip1559' })])
+          balance = nativeBalance
+          gas = estimatedGas
+          fees = estimatedFees
+        }
         const connection = matchingConnection()
-        const budget = resolveNativeTransferBudget({ value: review.value, balance, gas: review.gas, maxFeePerGas: review.maxFeePerGas })
+        const budget = resolveNativeTransferBudget({ value: review.kind === 'native' ? review.value : BigInt(0), balance, gas: review.gas, maxFeePerGas: review.maxFeePerGas })
         if (!connection || gas > review.gas || fees.maxFeePerGas > review.maxFeePerGas
           || fees.maxPriorityFeePerGas > review.maxPriorityFeePerGas || budget.state !== 'sufficient') {
           setNotice('账户、余额或费用条件已变化，请重新预览。'); return
         }
-        const pending: NativeTransferOperation = {
-          version: 1, id: crypto.randomUUID(), stage: 'awaiting-wallet', account: review.account,
-          chainId: WRITE_CHAIN.id, recipient: review.recipient, value: review.value.toString(), createdAt: Date.now(),
-        }
+        const base = { version: 2, id: crypto.randomUUID(), stage: 'awaiting-wallet', account: review.account,
+          chainId: WRITE_CHAIN.id, recipient: review.recipient, createdAt: Date.now() } as const
+        const pending: TransferOperation = review.kind === 'native'
+          ? { ...base, kind: 'native', amount: review.value.toString() }
+          : { ...base, kind: 'erc20', amount: review.amount.toString(), assetId: review.assetId, tokenAddress: review.tokenAddress, decimals: review.decimals }
         if (!save(pending)) {
           current.current = null; setOperation(null); setRestoreState('error')
           setNotice('无法保存提交记录，已阻止本次发送。请检查浏览器存储后重新读取。'); return
@@ -206,7 +248,7 @@ export function useNativeTransferOperation(): NativeTransferController {
         try {
           const hash = await sendTransaction(config, {
             account: review.account, chainId: WRITE_CHAIN.id, connector: connection.connector,
-            to: review.recipient, value: review.value, gas: review.gas,
+            ...transferPayload(pending), gas: review.gas,
             maxFeePerGas: review.maxFeePerGas, maxPriorityFeePerGas: review.maxPriorityFeePerGas,
           })
           if (!isHash(hash)) { setNotice('钱包未返回有效交易 Hash，请先核对钱包活动。'); return }
@@ -226,29 +268,24 @@ export function useNativeTransferOperation(): NativeTransferController {
     const hash = item.stage === 'awaiting-wallet' ? recoveryHash?.trim() : item.hash
     if (!hash || !isHash(hash)) { setNotice('请输入钱包活动中本次交易的完整 Hash。'); return }
     await runTask('receipt', async () => {
-      if (readNativeTransferOperation(window.localStorage)?.id !== item.id) {
+      const stored = readTransferOperation(window.localStorage)
+      if (!sameIntent(stored, item) || (stored && 'hash' in stored
+        && (item.stage === 'awaiting-wallet' || stored.hash.toLowerCase() !== hash.toLowerCase()))) {
         restore(); setNotice('交易记录已变化，请先核对当前记录。'); return
       }
       let persistenceFailed = false
       try {
         const transaction = await client.getTransaction({ hash })
-        if (transaction.from.toLowerCase() !== item.account.toLowerCase()
-          || transaction.to?.toLowerCase() !== item.recipient.toLowerCase() || transaction.value !== BigInt(item.value)
-          || transaction.input !== '0x'
-          || transaction.hash.toLowerCase() !== hash.toLowerCase()) {
+        if (!matchesTransfer(transaction, item) || transaction.hash.toLowerCase() !== hash.toLowerCase()) {
           setNotice('链上交易与本地记录不一致，请通过钱包核对。'); return
         }
         const tracked = { ...item, stage: 'submitted' as const, hash }
         persistenceFailed = !save(tracked)
         const receipt = await client.getTransactionReceipt({ hash })
-        if (receipt.transactionHash.toLowerCase() !== hash.toLowerCase() || !['success', 'reverted'].includes(receipt.status)) {
-          setNotice((persistenceFailed ? 'Hash 保存失败，请先自行记录。' : '') + '回执暂时无法核实，请重试。'); return
-        }
-        if (save({ ...tracked, stage: receipt.status === 'success' ? 'confirmed' : 'reverted' })) setNotice(null)
+        const result = verifyTransferReceipt(tracked, transaction, receipt)
+        if (save(result.completed)) setNotice(null)
         // 成功和 Revert 都可能改变 ETH 余额；只失效原链及相关地址的余额查询。
-        for (const address of new Set([item.account, item.recipient])) {
-          void queryClient.invalidateQueries({ queryKey: getBalanceQueryKey({ address, chainId: item.chainId }) })
-        }
+        invalidateBalances(item)
       } catch (error) {
         const message = error instanceof TransactionReceiptNotFoundError ? '尚未取得回执，将继续自动查询。' : '暂时无法查询链上结果，交易记录已保留，请重试。'
         setNotice((persistenceFailed ? 'Hash 保存失败，请先自行记录。' : '') + message)
@@ -260,11 +297,11 @@ export function useNativeTransferOperation(): NativeTransferController {
     const item = current.current
     if (!item || (unresolved ? item.stage !== 'awaiting-wallet' : !['confirmed', 'reverted', 'cancelled', 'replaced'].includes(item.stage))) return
     await runTask('clearing', () => {
-      const stored = readNativeTransferOperation(window.localStorage)
+      const stored = readTransferOperation(window.localStorage)
       if (stored?.id !== item.id || (unresolved && stored.stage !== 'awaiting-wallet')) {
         restore(); setNotice('交易记录已变化，请重新核对，未清除记录。'); return
       }
-      writeNativeTransferOperation(window.localStorage, null)
+      writeTransferOperation(window.localStorage, null)
       current.current = null
       setOperation(null)
       unsaved.current = false
@@ -275,10 +312,10 @@ export function useNativeTransferOperation(): NativeTransferController {
     if (restoreState !== 'error') return
     await runTask('clearing', () => {
       try {
-        readNativeTransferOperation(window.localStorage)
+        readTransferOperation(window.localStorage)
         restore() // 已出现有效记录时直接恢复，不能删除其他页面刚保存的交易。
       } catch {
-        writeNativeTransferOperation(window.localStorage, null)
+        writeTransferOperation(window.localStorage, null)
         unsaved.current = false
         restore()
       }
@@ -288,7 +325,7 @@ export function useNativeTransferOperation(): NativeTransferController {
   return {
     operation, restoreState, task, busy: task !== 'idle', notice, restore, clearUnreadableRecord,
     trackingState: tracked?.stage !== 'submitted' ? 'idle' : receiptQuery.isError ? 'paused' : 'waiting',
-    trackingMismatch: receiptQuery.error instanceof NativeTransferReceiptMismatchError,
+    trackingIssue: receiptQuery.error instanceof TransferReceiptMismatchError ? receiptQuery.error.issue : null,
     retryTracking: () => { if (trackingEnabled) void receiptQuery.refetch() },
     submit, checkReceipt, finish: () => clearRecord(false), discardUnresolved: () => clearRecord(true),
   }

@@ -14,6 +14,7 @@ import { createTransferReview, type Erc20TransferReview } from '@/lib/transferRe
 import { isWalletConnectionReady } from '@/lib/walletConnection'
 import { WRITE_CHAIN } from '@/lib/chains'
 import type { TransferDraft } from './TransferDraftProvider'
+import { useTransferController } from './TransferOperationProvider'
 
 type Preparation = { state: 'idle' | 'checking' } | { state: 'error'; message: string } | { state: 'ready'; review: Erc20TransferReview }
 
@@ -24,6 +25,7 @@ export function Erc20TransferForm({ account, contextKey, draft, onDraftChange }:
   onDraftChange(draft: TransferDraft): void
 }) {
   const config = useConfig()
+  const submission = useTransferController()
   const client = usePublicClient({ chainId: asset.chainId })
   const balance = useReadContract({ address: asset.address, chainId: asset.chainId, abi: erc20Abi, functionName: 'balanceOf', args: [account], query: { staleTime: 10_000, retry: 1 } })
   const [preparation, setPreparation] = useState<Preparation>({ state: 'idle' })
@@ -120,10 +122,14 @@ export function Erc20TransferForm({ account, contextKey, draft, onDraftChange }:
         <div className="flex flex-wrap justify-between gap-2 py-3"><dt className="text-muted-foreground">网络</dt><dd>{review.chainName} · {review.chainId}</dd></div>
         <div className="flex flex-wrap justify-between gap-2 py-3"><dt className="text-muted-foreground">网络费预算</dt><dd translate="no" className="break-all font-mono text-xs leading-5">{formatEther(review.gasCostLimit)} ETH</dd></div>
       </dl>
-      <p className="mt-3 text-xs leading-5 text-muted-foreground">复核不会发起交易。USDC 暂未开放发送。</p>
+      <p className="mt-3 text-xs leading-5 text-muted-foreground">下一步将在钱包中请求确认。网络费使用 ETH 支付，实际费用以链上回执为准。</p>
       <div className="mt-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
-        <Button className="h-12 min-w-0 px-3" disabled>USDC 发送暂未开放</Button>
-        <Button className="h-12 px-3" variant="outline" onClick={() => setPreparation({ state: 'idle' })}>返回修改</Button>
+        <Button className="h-12 min-w-0 px-3" disabled={submission.restoreState !== 'ready' || submission.busy || !!submission.operation} onClick={async () => {
+          const id = requestId.current
+          await submission.submit(review)
+          if (requestId.current === id) setPreparation({ state: 'idle' })
+        }}>{submission.busy ? '正在核对提交条件…' : '前往钱包确认'}</Button>
+        <Button className="h-12 px-3" variant="outline" disabled={submission.busy} onClick={() => setPreparation({ state: 'idle' })}>返回修改</Button>
       </div>
     </section>
   }

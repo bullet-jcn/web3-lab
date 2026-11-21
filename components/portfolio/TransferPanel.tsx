@@ -13,14 +13,14 @@ import { createTransferReview, type NativeTransferReview } from '@/lib/transferR
 import { isWalletConnectionReady } from '@/lib/walletConnection'
 import { truncateAddress } from '@/lib/format'
 import { useTransferDraft, type TransferDraft } from './TransferDraftProvider'
-import { useNativeTransferController } from './NativeTransferOperationProvider'
+import { useTransferController } from './TransferOperationProvider'
 import { Erc20TransferForm } from './Erc20TransferForm'
 
 type Preparation = { state: 'idle' | 'checking' } | { state: 'error'; message: string } | { state: 'ready'; review: NativeTransferReview }
 
 export function TransferAssetSelect() {
   const { asset, setAsset } = useTransferDraft()
-  const submission = useNativeTransferController()
+  const submission = useTransferController()
   return <div className="shrink-0">
     <label htmlFor="transfer-asset" className="sr-only">发送资产</label>
     <select id="transfer-asset" className="h-11 rounded-lg border bg-background px-3 text-sm focus-visible:outline-2 focus-visible:outline-ring" value={asset} disabled={submission.restoreState !== 'ready' || submission.busy || !!submission.operation} onChange={event => setAsset(event.target.value === 'usdc' ? 'usdc' : 'eth')}>
@@ -34,7 +34,7 @@ export function TransferPanel() {
   const { mutate: switchChain, isPending: switching, error: switchError } = useSwitchChain()
   // 草稿归共享布局所有；离开 Send 仍保留，预检与 Review 则随表单卸载而丢弃。
   const { asset, draft, setDraft } = useTransferDraft()
-  const submission = useNativeTransferController()
+  const submission = useTransferController()
 
   // 有原操作时只展示其状态与恢复入口，避免把当前账户的新表单混在原交易下面。
   if (submission.operation || submission.restoreState !== 'ready') return null
@@ -62,7 +62,7 @@ function NativeTransferForm({ account, contextKey, draft, onDraftChange }: {
   onDraftChange(draft: TransferDraft): void
 }) {
   const config = useConfig()
-  const submission = useNativeTransferController()
+  const submission = useTransferController()
   const client = usePublicClient({ chainId: WRITE_CHAIN.id })
   const balance = useBalance({ address: account, chainId: WRITE_CHAIN.id, query: { staleTime: 10_000, retry: 1 } })
   const [preparation, setPreparation] = useState<Preparation>({ state: 'idle' })

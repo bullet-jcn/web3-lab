@@ -4,7 +4,7 @@
 
 ## 当前目标
 
-当前主线为 Wallet-connected DApp：ETH 已有连接、账户／链核对、草稿、Review、钱包确认、Hash、自动追踪 Receipt 与刷新恢复；新增已登记 Sepolia USDC 的填写、预检及 Review，尚未开放 USDC 钱包提交。下面 Milestone 2–5 的内容保留为历史，不据此恢复批量、AI 或其他暂缓功能。新版 UI 与迁移进度以 `docs/PORTFOLIO_MIGRATION.md` 为准。
+当前主线为 Wallet-connected DApp：ETH 与已登记 Sepolia USDC 共用账户／链核对、Review 后提交、Hash、自动追踪 Receipt 与刷新恢复。USDC 已接入钱包请求与 Transfer 事件核对；自动化回归通过，真实钱包完整发送仍待用户验收。下面 Milestone 2–5 的内容保留为历史，不据此恢复批量、AI 或其他暂缓功能。新版 UI 与迁移进度以 `docs/PORTFOLIO_MIGRATION.md` 为准。
 
 2026-11-20 完成 ETH 转账审计修复：草稿留在 Portfolio 布局，交易控制器移到应用级；Web Locks 在同源页面之间保护发送、查询及清理，并在锁内重读记录；`storage` 事件同步其他标签页的交易标识。恢复状态与运行任务分开表达，读取失败提供重试及确认后的损坏记录清理。成功与 Revert 回执都会使原链相关地址的 ETH 余额缓存失效。没有 Hash 时仍须核对钱包，不自动重发；回执仍为手动查询。浏览器不支持 Web Locks 或无法安全访问存储时阻止发送。
 
@@ -29,6 +29,16 @@
 学习观察顺序：`TransferPanel.tsx`（资产选择和共享门禁）→ `TransferDraftProvider.tsx`（独立草稿）→ `Erc20TransferForm.tsx` 的 prepare（新鲜数据、模拟、Gas）→ `transferReview.ts`（不可变业务与交易参数）。重点对比：ETH 的 value 是金额，USDC 的 amount 是代币最小单位，calldata 指定 Bob，ETH 预算只支付 Gas。下一小步讨论统一交易操作模型与 USDC 提交／结果核对，不能另外复制一套发送 Provider 或锁，也不能把当前 ETH 的 to/value/input 核对规则直接用于 ERC-20。
 
 本批验证：478 项单元／组件测试通过、2 项真实 PostgreSQL／Redis 集成跳过；TypeScript、ESLint、Diff 与 Webpack production build 通过；4 项 Chromium E2E 通过。新增覆盖精度不一致、Token／ETH 预算不足、模拟 false／无返回值／Revert／网络失败、竞态和草稿隔离。浏览器以真实 Viem ABI 编解码核对 transfer 的合约目标、付款账户及 1250000 最小单位，导航保留 USDC 草稿但丢弃 Review；320px／390px 无横向溢出，ETH 确认按钮仍完整在首屏。已查看最终 ETH／USDC 手机截图。浏览器仍使用受控钱包／RPC，未向真实 USDC 合约发起模拟或发送；现有 Viem/Ox Tempo 构建 warning 保留。ESLint 补充忽略自动生成的 Playwright 报告和结果，避免失败 trace 的打包工具代码进入源码检查。
+
+2026-11-21 USDC 第二批：接通 Review → 提交前复查 → 钱包确认 → Hash → 自动 Receipt → Transfer 证据。没有新增第二个控制器／Provider／锁；原 NativeTransferOperation／Receipt／Status 等名称更名为 Transfer，明确它们共同服务 ETH 与 ERC-20。TransferPanel 只选择表单并执行连接／链门禁，USDC 表单将不可变 Review 交给统一控制器。
+
+提交前重新核对登记合约、精度、账户／链／连接器、代币余额、原生余额、模拟 true、Gas 及费率上限；条件变化要求重新预览。两种转账共用 sendTransaction：ETH 使用 recipient/value/空 data；USDC 使用 tokenAddress/0/transfer 编码 data。记录模型升级 v2，kind 区分资产，amount 表示该资产的最小单位；读取旧 v1 ETH 记录时把 value 转成 amount，不自动写盘或丢弃记录。历史 storage key 与 Web Lock 名保持相同，避免新旧标签页各用一把锁。
+
+回执核对复用 transferPayload／matchesTransfer／verifyTransferReceipt。USDC 只有指定代币合约发出、发送方／收款方／数量全部匹配的 Transfer 事件才能显示支付成功；回执 Revert 明确失败；回执成功但缺少匹配事件时暂停、保留 Hash 和记录，不重发、不假装 Revert。加速保留原／新 Hash，取消与修改调用内容分别展示取消／替换；刷新后使用原账户、原链和资产身份继续核对。自动追踪与手动关联 Hash 使用同一验证函数，避免恢复入口绕过日志核对。完成后失效原链相关账户 ETH 余额及该合约的 balanceOf Query。
+
+本批验证：508 项单元／组件测试通过、2 项真实 PostgreSQL／Redis 集成跳过；TypeScript、ESLint、Diff 与 Webpack production build 通过；4 项 Chromium E2E 通过，增加 USDC 实际钱包参数核对、Pending 刷新及切换账户／链后的自动确认。覆盖 v1 读取兼容、登记资产篡改、提交条件变化、ETH／USDC 共用跨页锁、拒签／未知提交、错误 Transfer 事件、Revert、替换与余额缓存隔离。手动恢复在锁内核对已有 Hash，不能覆盖另一标签页已关联的 Hash。E2E 使用受控钱包／RPC，未实际向真实链发送 USDC，既有 Viem/Ox Tempo 构建 warning 保留。
+
+接下来学习重点按业务顺序看：Erc20TransferForm.tsx 的提交按钮 → useTransferOperation.ts 的 submit → transferOperationStorage.ts 的 v2／v1 兼容 → transferReceipt.ts 的 calldata 和 Transfer 核对 → TransferStatus.tsx 的查询暂停／执行失败区分。用户已提供 1.5 USDC Review 截图；下一次手动验收使用小额 Sepolia USDC，核对钱包中的网络／合约／收款人／金额、Pending、刷新恢复及最终 Explorer 事件。不得自动代用户签名或发送。
 
 ## 历史里程碑目标
 

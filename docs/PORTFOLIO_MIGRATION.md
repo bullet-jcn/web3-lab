@@ -5,8 +5,8 @@
 - Keep this repository. The product scope is an external-wallet EVM DApp: connection/reconnection,
   asset reads, ordinary ETH/ERC-20 transfers, and accurate transaction tracking/recovery.
 - Latest approved scope (2026-11-21): overview, wallet entry and Sepolia ETH/USDC balances, plus
-  ETH preparation, wallet submission, persisted operation records and automatic receipt tracking; registered Sepolia
-  USDC preparation/simulation/Review is now approved. USDC wallet submission is a separate next step; SIWE/cloud features stay deferred.
+  ETH and registered Sepolia USDC preparation, wallet submission, persisted operation records and automatic receipt
+  tracking. USDC success requires matching Transfer evidence. Real-wallet send acceptance is pending; SIWE/cloud features stay deferred.
 - The user owns business decisions, architecture trade-offs, acceptance criteria, and learning.
   Codex implements agreed changes, explains important boundaries, reviews, and verifies the result.
   Do not assign routine file creation as the user's learning goal.
@@ -31,7 +31,7 @@
 ## Route and runtime decisions
 
 - `/` now redirects to `/portfolio`; the previous workbench is no longer mounted or linked.
-- Current routes: `/portfolio` and `/portfolio/send` (ETH sending/tracking, USDC preparation/Review). Activity remains absent.
+- Current routes: `/portfolio` and `/portfolio/send` (ETH/USDC sending and tracking). Activity remains absent.
 - Root `app/layout.tsx` and `app/providers.tsx` remain the common runtime/provider boundary.
 - `app/portfolio/layout.tsx`, page components, and PortfolioShell are Server Components.
   PortfolioNav is a small Client Component for two-route highlighting. PortfolioWalletEntry,
@@ -276,6 +276,27 @@ Ox Tempo Webpack warning remains. No dependencies, environment settings or relea
   资产选择器位于标题栏，320px／390px 无横向溢出，ETH 确认按钮完整在视口内。已查看最终
   ETH／USDC 手机截图。ESLint 忽略生成的浏览器报告／结果，避免 trace 工具包被当作业务源码。
   使用受控钱包／RPC；未验证真实 USDC 模拟或链上发送，既有 Viem/Ox Tempo 构建 warning 保留。
+
+## USDC 提交与交易证据（2026-11-21）
+
+- 原 ETH 控制器、Provider、记录、回执与状态组件更名为 Transfer，并服务两种资产；保留一套
+  发送／查询／清理生命周期和原 Web Lock。TransferPanel 负责表单选择，共用连接及写链门禁。
+- Review 提交前重读余额／精度、重做模拟和费用估算，核对登记资产、账户／链／连接器及
+  calldata；发生变化要求新 Review。发送共用 sendTransaction，ERC-20 的 to 为合约、value 为 0。
+- 记录模型 v2 显式区分 kind，amount 保存资产最小单位数量；ERC-20 额外保存登记资产 ID、
+  合约和精度。读取 v1 ETH 时归一化 value → amount，旧数据不直接删除／覆盖。storage key 和
+  Web Lock 名继续使用历史键，避免旧标签页绕过同源互斥；旧代码无法识别 v2 时应停止写操作。
+- transferReceipt.ts 用相同规则处理自动等待与手动 Hash 恢复，核对原 payload、replacement
+  sender/nonce 和回执。USDC success 还要求登记合约的 Transfer from/to/value 匹配；缺少证据
+  时保留 Hash 暂停，不能视作 Revert 或允许自动重发。取消／替换不误报原转账成功。
+- 回执完成后失效原链相关地址的 ETH 和该代币 balanceOf Query；当前已切换的钱包不改变原
+  交易归属。不新增授权、批量、后台索引器或任意代币兼容。
+- 验证：508 项单元／组件测试通过、2 项真实服务集成跳过，TypeScript／ESLint／Diff／Webpack
+  构建及 4 项 Chromium E2E 通过。浏览器用真实 Viem 编码／解码核对 USDC 钱包参数和事件，
+  Pending 刷新后自动恢复，在切换账户／链后仍查询原交易。全部为受控钱包／RPC，真实 MetaMask
+  Sepolia USDC 发送、加速／取消尚未验收；既有 Viem/Ox Tempo 构建 warning 保留。
+- 学习入口：Erc20TransferForm → useTransferOperation → transferOperationStorage → transferReceipt
+  → TransferStatus。下一步只做小额真实钱包手动验收和针对性学习，不自动扩展其他业务。
 
 ## 学习协作约定与连接状态索引（历史：2026-11-19，36ca945）
 
