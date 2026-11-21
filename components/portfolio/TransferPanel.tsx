@@ -14,14 +14,26 @@ import { isWalletConnectionReady } from '@/lib/walletConnection'
 import { truncateAddress } from '@/lib/format'
 import { useTransferDraft, type TransferDraft } from './TransferDraftProvider'
 import { useNativeTransferController } from './NativeTransferOperationProvider'
+import { Erc20TransferForm } from './Erc20TransferForm'
 
 type Preparation = { state: 'idle' | 'checking' } | { state: 'error'; message: string } | { state: 'ready'; review: NativeTransferReview }
 
-export function NativeTransferPanel() {
+export function TransferAssetSelect() {
+  const { asset, setAsset } = useTransferDraft()
+  const submission = useNativeTransferController()
+  return <div className="shrink-0">
+    <label htmlFor="transfer-asset" className="sr-only">发送资产</label>
+    <select id="transfer-asset" className="h-11 rounded-lg border bg-background px-3 text-sm focus-visible:outline-2 focus-visible:outline-ring" value={asset} disabled={submission.restoreState !== 'ready' || submission.busy || !!submission.operation} onChange={event => setAsset(event.target.value === 'usdc' ? 'usdc' : 'eth')}>
+      <option value="eth">ETH</option><option value="usdc">USDC</option>
+    </select>
+  </div>
+}
+
+export function TransferPanel() {
   const connection = useConnection()
   const { mutate: switchChain, isPending: switching, error: switchError } = useSwitchChain()
   // 草稿归共享布局所有；离开 Send 仍保留，预检与 Review 则随表单卸载而丢弃。
-  const { draft, setDraft } = useTransferDraft()
+  const { asset, draft, setDraft } = useTransferDraft()
   const submission = useNativeTransferController()
 
   // 有原操作时只展示其状态与恢复入口，避免把当前账户的新表单混在原交易下面。
@@ -32,13 +44,15 @@ export function NativeTransferPanel() {
   }
   if (connection.chainId !== WRITE_CHAIN.id) {
     return <div className="space-y-3 rounded-2xl border p-5">
-      <p role="status" className="text-sm">当前钱包网络：{connection.chain?.name ?? `Chain ${connection.chainId}`}。请切换到 Sepolia 后准备 ETH 转账。</p>
+      <p role="status" className="text-sm">当前钱包网络：{connection.chain?.name ?? `Chain ${connection.chainId}`}。请切换到 Sepolia 后准备转账。</p>
       <Button onClick={() => switchChain({ chainId: WRITE_CHAIN.id })} disabled={switching}>{switching ? '等待钱包切换…' : '切换到 Sepolia'}</Button>
       {switchError && <p role="alert" className="text-sm text-destructive">网络切换未完成，请在钱包确认后重试。</p>}
     </div>
   }
   const contextKey = `${connection.chainId}:${connection.address.toLowerCase()}:${connection.connector.uid}`
-  return <NativeTransferForm key={contextKey} account={connection.address} contextKey={contextKey} draft={draft} onDraftChange={setDraft} />
+  return asset === 'eth'
+      ? <NativeTransferForm key={contextKey} account={connection.address} contextKey={contextKey} draft={draft} onDraftChange={setDraft} />
+      : <Erc20TransferForm key={contextKey} account={connection.address} contextKey={contextKey} draft={draft} onDraftChange={setDraft} />
 }
 
 function NativeTransferForm({ account, contextKey, draft, onDraftChange }: {

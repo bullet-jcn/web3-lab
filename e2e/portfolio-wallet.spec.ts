@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
-import { decodeFunctionData, encodeAbiParameters, encodeFunctionResult, multicall3Abi, type Hex } from 'viem'
+import { decodeFunctionData, encodeAbiParameters, encodeFunctionResult, erc20Abi, multicall3Abi, type Hex } from 'viem'
+import { SEPOLIA_USDC_ASSET } from '../lib/assetRegistry'
 
 const ALICE = '0x1111111111111111111111111111111111111111'
 const BOB = '0x2222222222222222222222222222222222222222'
@@ -21,6 +22,7 @@ test('connects, isolates account and chain data, restores after refresh, and nev
   let failRpc = false
   let receiptReady = false
   let blockNumber = 16
+  const tokenCalls: Array<{ to: string; from?: string; data: Hex }> = []
   page.on('request', request => {
     const pathname = new URL(request.url()).pathname
     if (pathname.startsWith('/api/auth/')) authRequests.push(pathname)
@@ -89,13 +91,17 @@ test('connects, isolates account and chain data, restores after refresh, and nev
       let result: unknown
       if (call.method === 'eth_getBalance') result = call.params[0] === ALICE ? `0x${BigInt('2000000000000000000').toString(16)}` : '0x0'
       else if (call.method === 'eth_call') {
-        const data = (call.params[0] as { data: Hex }).data
+        const transaction = call.params[0] as { to: string; from?: string; data: Hex }
+        const data = transaction.data
+        if (data.startsWith('0xa9059cbb')) tokenCalls.push(transaction)
         const read = (data: Hex): Hex => {
           if (data.startsWith('0x82ad56cb')) {
             const decoded = decodeFunctionData({ abi: multicall3Abi, data })
             if (decoded.functionName !== 'aggregate3') throw new Error('Unexpected fixture multicall')
             return encodeFunctionResult({ abi: multicall3Abi, functionName: 'aggregate3', result: decoded.args[0].map(item => ({ success: true, returnData: read(item.callData) })) })
           }
+          if (data.startsWith('0x313ce567')) return encodeAbiParameters([{ type: 'uint8' }], [6])
+          if (data.startsWith('0xa9059cbb')) return encodeAbiParameters([{ type: 'bool' }], [true])
           if (!data.startsWith('0x4d2301cc') && !data.startsWith('0x70a08231')) throw new Error('Unexpected fixture contract read')
           const alice = data.slice(-40).toLowerCase() === ALICE.slice(2)
           const value = data.startsWith('0x4d2301cc') ? alice ? BigInt('2000000000000000000') : BigInt(0) : alice ? BigInt(12500000) : BigInt(25000000)
@@ -104,7 +110,7 @@ test('connects, isolates account and chain data, restores after refresh, and nev
         result = read(data)
       } else if (call.method === 'eth_chainId') result = '0xaa36a7'
       else if (call.method === 'eth_blockNumber') result = `0x${(blockNumber++).toString(16)}`
-      else if (call.method === 'eth_estimateGas') result = '0x5208'
+      else if (call.method === 'eth_estimateGas') result = (call.params[0] as { to: string }).to.toLowerCase() === SEPOLIA_USDC_ASSET.address.toLowerCase() ? '0xc350' : '0x5208'
       else if (call.method === 'eth_maxPriorityFeePerGas') result = '0x3b9aca00'
       else if (call.method === 'eth_getBlockByNumber') result = { baseFeePerGas: '0x3b9aca00', number: '0x10', gasLimit: '0x1c9c380', gasUsed: '0x5208', timestamp: '0x1', transactions: [] }
       else if (call.method === 'eth_getTransactionByHash') result = { hash: call.params[0], from: ALICE, to: BOB, value: `0x${BigInt('10000000000000000').toString(16)}`, nonce: '0x0', gas: '0x5208', input: '0x', type: '0x2', blockNumber: '0x10', transactionIndex: '0x0' }
@@ -158,8 +164,38 @@ test('connects, isolates account and chain data, restores after refresh, and nev
   await expect(page.getByTestId('eth-balance')).toHaveText('2')
   await expect(page.getByTestId('usdc-balance')).toHaveText('12.5')
 
-  await page.getByRole('link', { name: '发送 ETH', exact: true }).click()
-  await expect(page).toHaveTitle('发送 ETH | Bullet Portfolio')
+  await page.getByRole('link', { name: '发送资产', exact: true }).click()
+  await expect(page).toHaveTitle('发送资产 | Bullet Portfolio')
+  // USDC 第一批仅到复核：真实 ABI 编解码与模拟，禁止进入钱包提交。
+  await page.getByRole('combobox', { name: '发送资产' }).selectOption('usdc')
+  await expect(page.getByText('余额：12.5 USDC', { exact: true })).toBeVisible()
+  await page.getByLabel('收款地址', { exact: true }).fill(BOB)
+  await page.getByLabel('USDC 数量').fill('1.25')
+  await page.getByRole('button', { name: '预览 USDC 转账' }).click()
+  const usdcReview = page.getByRole('region', { name: '复核 USDC 转账' })
+  await expect(usdcReview).toBeVisible()
+  await expect(usdcReview).toContainText('1.25 USDC')
+  await expect(usdcReview).toContainText(SEPOLIA_USDC_ASSET.address)
+  await expect(usdcReview).toContainText(BOB)
+  await expect(usdcReview.getByRole('button', { name: 'USDC 发送暂未开放' })).toBeDisabled()
+  expect(tokenCalls).toHaveLength(1)
+  expect(tokenCalls[0].to.toLowerCase()).toBe(SEPOLIA_USDC_ASSET.address.toLowerCase())
+  expect(tokenCalls[0].from?.toLowerCase()).toBe(ALICE)
+  expect(decodeFunctionData({ abi: erc20Abi, data: tokenCalls[0].data })).toMatchObject({ functionName: 'transfer', args: [BOB, BigInt(1250000)] })
+  expect(await page.evaluate(() => localStorage.getItem('bullet:eth-operation:v1'))).toBeNull()
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  }
+  await page.screenshot({ path: test.info().outputPath('usdc-review-mobile.png'), fullPage: true })
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.getByRole('link', { name: '总览', exact: true }).click()
+  await page.getByRole('link', { name: '发送资产', exact: true }).click()
+  await expect(page.getByRole('combobox', { name: '发送资产' })).toHaveValue('usdc')
+  await expect(page.getByLabel('USDC 数量')).toHaveValue('1.25')
+  await expect(usdcReview).toHaveCount(0)
+  await page.getByRole('combobox', { name: '发送资产' }).selectOption('eth')
+  await expect(page.getByLabel('ETH 数量')).toHaveValue('')
   await expect(page.getByText('余额：2 ETH', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: '预览转账', exact: true }).click()
   await expect(page.getByLabel('收款地址', { exact: true })).toBeFocused()
@@ -210,7 +246,7 @@ test('connects, isolates account and chain data, restores after refresh, and nev
     }
   }
   await page.getByRole('link', { name: '总览', exact: true }).click()
-  await page.getByRole('link', { name: '发送 ETH', exact: true }).click()
+  await page.getByRole('link', { name: '发送资产', exact: true }).click()
   await expect(page.getByLabel('ETH 数量')).toHaveValue('0.01')
   await expect(page.getByLabel('收款地址', { exact: true })).toHaveValue(BOB)
   await expect(review).toHaveCount(0)
@@ -228,7 +264,7 @@ test('connects, isolates account and chain data, restores after refresh, and nev
   const methods = await page.evaluate(() => (window as unknown as FixtureWindow).__portfolioWallet.methods)
   expect(methods.some(method => /sign|sendTransaction/.test(method))).toBe(false)
   expect(authRequests).toEqual([])
-  await page.getByRole('link', { name: '发送 ETH', exact: true }).click()
+  await page.getByRole('link', { name: '发送资产', exact: true }).click()
   await page.getByLabel('收款地址', { exact: true }).fill(BOB)
   await page.getByLabel('ETH 数量').fill('0.01')
   await page.getByRole('button', { name: '预览转账', exact: true }).click()
@@ -258,7 +294,7 @@ test('connects, isolates account and chain data, restores after refresh, and nev
   await expect(status).toContainText('等待钱包确认')
   await page.getByRole('link', { name: '总览', exact: true }).click()
   await page.evaluate(() => { const wallet = (window as unknown as FixtureWindow).__portfolioWallet; wallet.setAccount('0x2222222222222222222222222222222222222222'); wallet.setChain('0x1'); wallet.finishSend() })
-  await page.getByRole('link', { name: '发送 ETH', exact: true }).click()
+  await page.getByRole('link', { name: '发送资产', exact: true }).click()
   await expect(status).toContainText('等待链上确认')
   await expect(status).toContainText(ALICE)
   await expect(status).toContainText('Sepolia')

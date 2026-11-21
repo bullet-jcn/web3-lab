@@ -1,6 +1,10 @@
-import type { Address } from 'viem'
+import type { Address, Hex } from 'viem'
 
 interface ReviewBase {
+  readonly account: Address
+  readonly gas: bigint
+  readonly maxFeePerGas: bigint
+  readonly maxPriorityFeePerGas: bigint
   readonly contextKey: string
   readonly chainId: number
   readonly chainName: string
@@ -11,10 +15,6 @@ interface ReviewBase {
 
 export interface NativeTransferReview extends ReviewBase {
   readonly kind: 'native'
-  readonly account: Address
-  readonly gas: bigint
-  readonly maxFeePerGas: bigint
-  readonly maxPriorityFeePerGas: bigint
   readonly symbol: string
   readonly value: bigint
   readonly balance: bigint
@@ -27,6 +27,7 @@ export interface Erc20TransferReview extends ReviewBase {
   readonly symbol: string
   readonly decimals: number
   readonly amount: bigint
+  readonly data: Hex
   readonly balance: bigint
   readonly nativeBalance: bigint
 }

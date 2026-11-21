@@ -4,7 +4,7 @@
 
 ## 当前目标
 
-当前主线已收敛为 Wallet-connected DApp 的普通 ETH 转账：连接钱包、核对账户和链、准备草稿、Review、钱包确认、Hash、自动追踪 Receipt 与刷新恢复。下面 Milestone 2–5 的内容保留为历史，不据此恢复批量、AI 或其他暂缓功能。新版 UI 与迁移进度以 `docs/PORTFOLIO_MIGRATION.md` 为准。
+当前主线为 Wallet-connected DApp：ETH 已有连接、账户／链核对、草稿、Review、钱包确认、Hash、自动追踪 Receipt 与刷新恢复；新增已登记 Sepolia USDC 的填写、预检及 Review，尚未开放 USDC 钱包提交。下面 Milestone 2–5 的内容保留为历史，不据此恢复批量、AI 或其他暂缓功能。新版 UI 与迁移进度以 `docs/PORTFOLIO_MIGRATION.md` 为准。
 
 2026-11-20 完成 ETH 转账审计修复：草稿留在 Portfolio 布局，交易控制器移到应用级；Web Locks 在同源页面之间保护发送、查询及清理，并在锁内重读记录；`storage` 事件同步其他标签页的交易标识。恢复状态与运行任务分开表达，读取失败提供重试及确认后的损坏记录清理。成功与 Revert 回执都会使原链相关地址的 ETH 余额缓存失效。没有 Hash 时仍须核对钱包，不自动重发；回执仍为手动查询。浏览器不支持 Web Locks 或无法安全访问存储时阻止发送。
 
@@ -21,6 +21,14 @@
 学习入口：`lib/nativeTransferReceipt.ts` 负责等待与核对链上事实；`useNativeTransferOperation.ts` 负责查询生命周期、短锁落盘和余额失效；`NativeTransferStatus.tsx` 只展示等待／暂停／终态。没有 Hash 的中断仍需人工核对钱包并关联 Hash，不自动猜测或重发。没有引入 Store、通用交易框架或其他业务。
 
 本批验证：462 项单元／组件测试通过、2 项真实 PostgreSQL／Redis 集成跳过；TypeScript、ESLint、Diff 与 Webpack production build 通过；4 项 Chromium E2E 通过，Pending 刷新后自动取得回执，不再点击查询按钮。覆盖超时继续查询、网络有界重试、取消／替换核对、迟到结果与卸载丢弃、存储兼容。浏览器使用受控钱包／RPC，真实 MetaMask 的加速／取消及真实链上发送仍未验证；既有 Viem/Ox Tempo 构建 warning 保留。
+
+2026-11-21 USDC 第一批：用户已理解直接调用代币合约的 `transfer(recipient, amount)`，普通自有账户转账不需要 approve；交易调用目标是代币合约，业务收款人在 calldata，原生币 value 为 0。按用户要求采用学习／设计／小步实现的节奏，本批只到 Review，不修改 ETH 提交、持久化和回执逻辑。
+
+发送页与导航改为“发送资产”，`NativeTransferPanel` 更名为 `TransferPanel`；共享已有连接／链／未决操作门禁，再选择 ETH 或 USDC 表单。既有 Draft Provider 按资产分别保存收款人和金额，导航保留，刷新清空；切换资产卸载旧表单，Review 不缓存。USDC 展示余额复用与总览一致的 Query，预检重新读取余额和 decimals，核对登记的 6 位精度，检查 USDC 数量与 ETH Gas 两种预算。模拟 `transfer` 必须明确返回 true，之后按同一参数估算合约 Gas，再冻结含账户／链／合约／收款人／整数数量／calldata／费用上限的 Review。输入、账户、链、连接器或资产变动使旧结果失效，关键地方保留中文边界注释。
+
+学习观察顺序：`TransferPanel.tsx`（资产选择和共享门禁）→ `TransferDraftProvider.tsx`（独立草稿）→ `Erc20TransferForm.tsx` 的 prepare（新鲜数据、模拟、Gas）→ `transferReview.ts`（不可变业务与交易参数）。重点对比：ETH 的 value 是金额，USDC 的 amount 是代币最小单位，calldata 指定 Bob，ETH 预算只支付 Gas。下一小步讨论统一交易操作模型与 USDC 提交／结果核对，不能另外复制一套发送 Provider 或锁，也不能把当前 ETH 的 to/value/input 核对规则直接用于 ERC-20。
+
+本批验证：478 项单元／组件测试通过、2 项真实 PostgreSQL／Redis 集成跳过；TypeScript、ESLint、Diff 与 Webpack production build 通过；4 项 Chromium E2E 通过。新增覆盖精度不一致、Token／ETH 预算不足、模拟 false／无返回值／Revert／网络失败、竞态和草稿隔离。浏览器以真实 Viem ABI 编解码核对 transfer 的合约目标、付款账户及 1250000 最小单位，导航保留 USDC 草稿但丢弃 Review；320px／390px 无横向溢出，ETH 确认按钮仍完整在首屏。已查看最终 ETH／USDC 手机截图。浏览器仍使用受控钱包／RPC，未向真实 USDC 合约发起模拟或发送；现有 Viem/Ox Tempo 构建 warning 保留。ESLint 补充忽略自动生成的 Playwright 报告和结果，避免失败 trace 的打包工具代码进入源码检查。
 
 ## 历史里程碑目标
 

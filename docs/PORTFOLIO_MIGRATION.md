@@ -5,8 +5,8 @@
 - Keep this repository. The product scope is an external-wallet EVM DApp: connection/reconnection,
   asset reads, ordinary ETH/ERC-20 transfers, and accurate transaction tracking/recovery.
 - Latest approved scope (2026-11-21): overview, wallet entry and Sepolia ETH/USDC balances, plus
-  ETH preparation, wallet submission, persisted operation records and automatic receipt tracking. SIWE/cloud features
-  and ERC-20 sending are deferred, not a prerequisite or next milestone.
+  ETH preparation, wallet submission, persisted operation records and automatic receipt tracking; registered Sepolia
+  USDC preparation/simulation/Review is now approved. USDC wallet submission is a separate next step; SIWE/cloud features stay deferred.
 - The user owns business decisions, architecture trade-offs, acceptance criteria, and learning.
   Codex implements agreed changes, explains important boundaries, reviews, and verifies the result.
   Do not assign routine file creation as the user's learning goal.
@@ -31,11 +31,11 @@
 ## Route and runtime decisions
 
 - `/` now redirects to `/portfolio`; the previous workbench is no longer mounted or linked.
-- Current routes: `/portfolio` and `/portfolio/send` (ETH sending/automatic receipt tracking). Activity remains absent.
+- Current routes: `/portfolio` and `/portfolio/send` (ETH sending/tracking, USDC preparation/Review). Activity remains absent.
 - Root `app/layout.tsx` and `app/providers.tsx` remain the common runtime/provider boundary.
 - `app/portfolio/layout.tsx`, page components, and PortfolioShell are Server Components.
   PortfolioNav is a small Client Component for two-route highlighting. PortfolioWalletEntry,
-  PortfolioBalances and NativeTransferPanel contain interaction/queries; ThemeToggle reuses existing UI.
+  PortfolioBalances and TransferPanel contain interaction/queries; ThemeToggle reuses existing UI.
 - No duplicate WagmiProvider/QueryClientProvider, wallet state store, or new backend is introduced.
 - Use Grid for the desktop sidebar/content relationship and Flexbox for rows and vertical flow.
   Small screens use a top navigation. Avoid viewport-fixed content heights and page-wide overflow.
@@ -254,6 +254,28 @@ Ox Tempo Webpack warning remains. No dependencies, environment settings or relea
   production build 通过；4 项 Chromium E2E 通过，Pending 刷新后无需点击查询即可确认。
   单元测试覆盖超时恢复、网络有界重试、替换身份、迟到结果、卸载丢弃与 v1 存储兼容。
   E2E 是受控钱包／RPC；真实 MetaMask 加速／取消和真实链上发送未验证，既有构建 warning 保留。
+
+## USDC 准备与复核（2026-11-21）
+
+- 用户已完成直接 transfer 的设计学习，本批只实现填写 → 预检 → Review。发送页支持 ETH／USDC
+  选择；ETH 保持可发送，USDC 复核页明确暂未开放发送，不请求签名／approve／写交易。
+- NativeTransferPanel 更名为 TransferPanel，保留原 ETH 表单和既有连接／Sepolia／未决操作门禁。
+  新 Erc20TransferForm 只处理已登记的 Sepolia USDC，未增加新的 Provider、Hook 或状态库。
+- 原 Draft Provider 按资产隔离两份草稿，切换不会把 ETH 数量解释为 USDC；离开 Send 后保留
+  选中资产和输入，刷新清空。Review 随表单卸载，输入／账户／链／连接器／资产变化都需重新预检。
+- 展示余额复用总览的 USDC Query；预检重新读取 token/native 余额和 decimals。只接受登记的
+  6 位精度；余额或元数据问题不进入模拟。simulateContract 必须明确返回 true，false、无返回值、
+  Revert 和 RPC 错误都不能进入 Review；Revert 与读取故障使用不同提示。
+- 使用同一份 transfer 参数执行模拟与 estimateContractGas。ETH 预算为 gas × maxFeePerGas，
+  原生币 value 为 0，不能加上代币数量。Review 包含付款账户、链、合约、业务收款人、最小单位
+  数量、编码 calldata、费用上限与余额快照。现有 ETH 提交／锁／持久化／回执逻辑未改动。
+- 后续提交应扩展统一交易操作模型及代币 calldata／Transfer 日志核对；本批不提前造通用框架，
+  不复制平行发送控制器，不对任意代币兼容作出承诺。
+- 验证：478 项单元／组件测试通过、2 项真实服务集成跳过，TypeScript／ESLint／Diff／Webpack
+  构建和 4 项 Chromium E2E 通过。新增失败分支、竞态、草稿隔离、ABI 编解码、导航恢复验证；
+  资产选择器位于标题栏，320px／390px 无横向溢出，ETH 确认按钮完整在视口内。已查看最终
+  ETH／USDC 手机截图。ESLint 忽略生成的浏览器报告／结果，避免 trace 工具包被当作业务源码。
+  使用受控钱包／RPC；未验证真实 USDC 模拟或链上发送，既有 Viem/Ox Tempo 构建 warning 保留。
 
 ## 学习协作约定与连接状态索引（历史：2026-11-19，36ca945）
 
