@@ -10,6 +10,10 @@
 
 本轮验证：430 项单元／组件测试通过，2 项真实 PostgreSQL／Redis 集成测试显式跳过；TypeScript、ESLint、Diff 检查与 Next.js 16.4.6 Webpack production build 通过；4 项 Chromium E2E 通过，包含真实浏览器跨标签页互斥和退出 Portfolio 布局后返回接收 Hash。钱包及 RPC 为受控 fixture，没有发送真实交易。用户已有的 `AGENTS.md`、Skills 和两份未跟踪产品文档不纳入本轮修复。
 
+2026-11-21 完成 Send 第一批 UX 调整：填写和 Review 互斥显示，回到填写时保留草稿并恢复焦点；复核突出金额并保留完整收款／付款地址。修复 fieldset 的间距，主要输入与按钮局部使用 48px 高度。金额旁复用 Wagmi Query 显示余额，区分加载、零余额与错误，预检和提交仍重新读取链上条件。校验失败聚焦首个错误字段，进入 Review 聚焦复核标题。没有改变签名、锁、持久化或回执流程，也没有新增业务模块、状态库或全局组件样式。
+
+本批验证：433 项单元／组件测试通过、2 项真实服务集成跳过；TypeScript、ESLint、Diff、Webpack production build 和 4 项 Chromium E2E 通过。截图已检查桌面及手机的浅色／暗色 Review；320px、390px 下无横向溢出且确认按钮完整位于视口内。浏览器使用受控钱包／RPC，未实际发币或完成真实手机验证。详细边界见 `docs/PORTFOLIO_MIGRATION.md` 的 Send UX 部分。
+
 ## 历史里程碑目标
 
 Milestone 2 / Batch C、Milestone 3 和 Milestone 4 的本地代码阶段已经完成。按用户决定，学习暂缓但不删除。Milestone 5 第一批本地发布验证也已完成：正式产品文案、standalone 产物 E2E、CI 浏览器门禁、依赖升级和有期限的精确安全例外均已落地。下一批处理架构图、数据流和威胁模型；真实钱包、测试网、远端 CI、监控和部署证据仍必须在对应环境产生，不能由本地代码冒充。

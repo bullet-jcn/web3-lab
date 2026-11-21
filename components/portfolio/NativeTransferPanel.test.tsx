@@ -15,9 +15,12 @@ const RECIPIENT = '0x3333333333333333333333333333333333333333'
 const mocks = vi.hoisted(() => ({
   connection: { status: 'connected', address: '0x1111111111111111111111111111111111111111', chainId: 11155111, connector: { uid: 'wallet-a' }, chain: { name: 'Sepolia' } },
   getBalance: vi.fn(), estimateGas: vi.fn(), estimateFeesPerGas: vi.fn(), switchChain: vi.fn(),
+  balanceOptions: vi.fn(),
+  balance: { data: undefined as { value: bigint } | undefined, isError: false, isFetching: false, refetch: vi.fn() },
 }))
 vi.mock('wagmi', () => ({
   useConnection: () => mocks.connection,
+  useBalance: (options: unknown) => { mocks.balanceOptions(options); return mocks.balance },
   useConfig: () => ({}),
   usePublicClient: () => ({ getBalance: mocks.getBalance, estimateGas: mocks.estimateGas, estimateFeesPerGas: mocks.estimateFeesPerGas }),
   useSwitchChain: () => ({ mutate: mocks.switchChain, isPending: false, error: null }),
@@ -60,6 +63,7 @@ describe('NativeTransferPanel preparation', () => {
     } })
     Object.assign(mocks.connection, { status: 'connected', address: ALICE, chainId: 11155111, connector: { uid: 'wallet-a' }, chain: { name: 'Sepolia' } })
     mocks.getBalance.mockResolvedValue(parseEther('1'))
+    Object.assign(mocks.balance, { data: { value: parseEther('1') }, isError: false, isFetching: false })
     mocks.estimateGas.mockResolvedValue(BigInt(21000))
     mocks.estimateFeesPerGas.mockResolvedValue({ maxFeePerGas: BigInt(2000000000), maxPriorityFeePerGas: BigInt(1000000000) })
   })
@@ -85,9 +89,11 @@ describe('NativeTransferPanel preparation', () => {
     preview()
     expect(screen.getByText('请输入收款地址')).toBeInTheDocument()
     expect(screen.getByText('请输入 ETH 数量')).toBeInTheDocument()
+    expect(screen.getByLabelText('收款地址')).toHaveFocus()
     fill('0.0000000000000000001')
     preview()
     expect(screen.getByText('请输入最多 18 位小数的正数')).toBeInTheDocument()
+    expect(screen.getByLabelText('ETH 数量')).toHaveFocus()
     expect(mocks.getBalance).not.toHaveBeenCalled()
   })
 
@@ -104,7 +110,9 @@ describe('NativeTransferPanel preparation', () => {
     expect(mocks.getBalance).toHaveBeenCalledWith({ address: ALICE })
     expect(mocks.estimateGas).toHaveBeenCalledWith({ account: ALICE, to: RECIPIENT, value: parseEther('0.1') })
     expect(mocks.estimateFeesPerGas).toHaveBeenCalledWith({ type: 'eip1559' })
-    expect(screen.getByRole('button', { name: '确认并请求钱包' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '前往钱包确认' })).toBeInTheDocument()
+    expect(screen.queryByRole('form', { name: 'ETH 转账准备' })).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '复核 ETH 转账' })).toHaveFocus()
   })
 
   it.each([parseEther('0.1'), parseEther('0.1') + BigInt(1)])('does not preview when balance %s cannot cover amount plus gas', async balance => {
@@ -127,15 +135,44 @@ describe('NativeTransferPanel preparation', () => {
     await screen.findByRole('region', { name: '复核 ETH 转账' })
   })
 
-  it('drops a completed review immediately when the amount changes', async () => {
+  it('returns to the preserved draft, focuses editing, and requires a new review after changing the amount', async () => {
     await render(<NativeTransferPanel />)
     fill()
     preview()
     await screen.findByRole('region', { name: '复核 ETH 转账' })
+    fireEvent.click(screen.getByRole('button', { name: '返回修改' }))
+    expect(screen.getByLabelText('收款地址')).toHaveFocus()
+    expect(screen.getByLabelText('ETH 数量')).toHaveValue('0.1')
     fireEvent.change(screen.getByLabelText('ETH 数量'), { target: { value: '0.2' } })
     expect(screen.queryByRole('region', { name: '复核 ETH 转账' })).not.toBeInTheDocument()
     fireEvent.change(screen.getByLabelText('ETH 数量'), { target: { value: '0.1' } })
     expect(screen.queryByRole('region', { name: '复核 ETH 转账' })).not.toBeInTheDocument()
+  })
+
+  it('shows the account and chain scoped balance while keeping it separate from preflight', async () => {
+    await render(<NativeTransferPanel />)
+    expect(screen.getByText('余额：1 ETH')).toBeInTheDocument()
+    expect(mocks.balanceOptions).toHaveBeenCalledWith(expect.objectContaining({ address: ALICE, chainId: 11155111 }))
+    expect(mocks.getBalance).not.toHaveBeenCalled()
+  })
+
+  it('distinguishes a loading balance from an actual zero', async () => {
+    mocks.balance.data = undefined
+    const view = await render(<NativeTransferPanel />)
+    expect(screen.getByText('余额读取中…')).toBeInTheDocument()
+    mocks.balance.data = { value: BigInt(0) }
+    view.rerender(<NativeTransferPanel />)
+    expect(screen.getByText('余额：0 ETH')).toBeInTheDocument()
+    expect(screen.queryByText('余额读取中…')).not.toBeInTheDocument()
+  })
+
+  it('offers a balance retry without submitting the transfer form or showing cached data as current', async () => {
+    mocks.balance.isError = true
+    await render(<NativeTransferPanel />)
+    fireEvent.click(screen.getByRole('button', { name: '重新读取 ETH 余额' }))
+    expect(mocks.balance.refetch).toHaveBeenCalledTimes(1)
+    expect(mocks.getBalance).not.toHaveBeenCalled()
+    expect(screen.queryByText('余额：1 ETH')).not.toBeInTheDocument()
   })
 
   it('ignores a late response after the draft changes', async () => {

@@ -218,6 +218,24 @@ Ox Tempo Webpack warning remains. No dependencies, environment settings or relea
   E2E 使用受控钱包／RPC，未验证真实 MetaMask 互操作或真实链上发送。既有 Viem/Ox Tempo
   构建 warning 保留，未为消除它引入额外依赖。
 
+## Send UX 第一批（2026-11-21）
+
+- 改动集中在发送页：一个填写卡片与一个 Review 阶段互斥显示；金额为主视觉，完整收款地址
+  在复核中保留，付款账户／网络／费用次级排列。全局布局、基础组件默认尺寸与其他业务不变。
+- fieldset 自身使用 grid gap，修正 display: contents 导致外层 space-y 无法分隔字段的问题；
+  本流程主要输入和按钮高 48px，320px 窄屏只压缩辅助间距，不隐藏交易信息。
+- 展示余额使用与总览相同参数的 useBalance Query，地址与 Sepolia 参与身份；加载不显示为 0，
+  错误隐藏缓存值并允许重试。它只提供填写参考，预检／提交继续读取最新余额与费用。
+- Review 使用原有 preparation 状态，不新增 Store 或通用 Hook。进入复核聚焦标题，返回修改
+  聚焦收款输入；首次进入不自动聚焦，校验失败聚焦首个无效字段。草稿与刷新边界维持原约定。
+- 主按钮文案改为“前往钱包确认”。本批不修改交易控制器、签名参数、多页面锁、恢复及回执。
+- 验证：433 项测试通过、2 项真实服务集成跳过，TypeScript／ESLint／Diff／Webpack 构建通过；
+  4 项 Chromium E2E 通过，检查实际焦点、余额按账户变化、无横向溢出、320px／390px 确认按钮
+  在视口内，及此前的钱包拒绝、刷新恢复、跨标签页和离开布局等安全回归。
+- 已查看截图：send-form-desktop.png、send-desktop.png、send-mobile.png，以及桌面／手机暗色
+  Review，均由受控钱包和 RPC 生成，位于忽略提交的 test-results。没有真实发币或真实手机验证。
+- 总览空状态、恢复操作对话框和全局 Button 动画规范保留为后续独立调整，不扩大本批范围。
+
 ## 学习协作约定与连接状态索引（历史：2026-11-19，36ca945）
 
 - 每次保持一个模块、小范围改动；先理解业务规则，再迁移普通转账，不恢复高级功能。
