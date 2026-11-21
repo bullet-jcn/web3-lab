@@ -4,7 +4,7 @@
 
 ## 当前目标
 
-当前主线已收敛为 Wallet-connected DApp 的普通 ETH 转账：连接钱包、核对账户和链、准备草稿、Review、钱包确认、Hash、手动查询 Receipt 与刷新恢复。下面 Milestone 2–5 的内容保留为历史，不据此恢复批量、AI 或其他暂缓功能。新版 UI 与迁移进度以 `docs/PORTFOLIO_MIGRATION.md` 为准。
+当前主线已收敛为 Wallet-connected DApp 的普通 ETH 转账：连接钱包、核对账户和链、准备草稿、Review、钱包确认、Hash、自动追踪 Receipt 与刷新恢复。下面 Milestone 2–5 的内容保留为历史，不据此恢复批量、AI 或其他暂缓功能。新版 UI 与迁移进度以 `docs/PORTFOLIO_MIGRATION.md` 为准。
 
 2026-11-20 完成 ETH 转账审计修复：草稿留在 Portfolio 布局，交易控制器移到应用级；Web Locks 在同源页面之间保护发送、查询及清理，并在锁内重读记录；`storage` 事件同步其他标签页的交易标识。恢复状态与运行任务分开表达，读取失败提供重试及确认后的损坏记录清理。成功与 Revert 回执都会使原链相关地址的 ETH 余额缓存失效。没有 Hash 时仍须核对钱包，不自动重发；回执仍为手动查询。浏览器不支持 Web Locks 或无法安全访问存储时阻止发送。
 
@@ -13,6 +13,14 @@
 2026-11-21 完成 Send 第一批 UX 调整：填写和 Review 互斥显示，回到填写时保留草稿并恢复焦点；复核突出金额并保留完整收款／付款地址。修复 fieldset 的间距，主要输入与按钮局部使用 48px 高度。金额旁复用 Wagmi Query 显示余额，区分加载、零余额与错误，预检和提交仍重新读取链上条件。校验失败聚焦首个错误字段，进入 Review 聚焦复核标题。没有改变签名、锁、持久化或回执流程，也没有新增业务模块、状态库或全局组件样式。
 
 本批验证：433 项单元／组件测试通过、2 项真实服务集成跳过；TypeScript、ESLint、Diff、Webpack production build 和 4 项 Chromium E2E 通过。截图已检查桌面及手机的浅色／暗色 Review；320px、390px 下无横向溢出且确认按钮完整位于视口内。浏览器使用受控钱包／RPC，未实际发币或完成真实手机验证。详细边界见 `docs/PORTFOLIO_MIGRATION.md` 的 Send UX 部分。
+
+2026-11-21 已知 Hash 自动追踪：沿用应用级交易控制器，以原操作 ID／Sepolia／Hash 作为 Query 身份；使用 Viem 返回的原始 Receipt 区分成功与 Revert。每轮等待最多 120 秒，轮询间隔 4 秒；可重试的读取错误额外重试一次，超时或交易不匹配则暂停，保留记录并提供继续查询。RPC 查询失败不等于链上执行失败。导航保留等待，刷新重建查询，切换当前钱包不改变原交易身份；查询过程不请求签名。
+
+等待回执在 Web Lock 外执行，核对并保存终态时才短暂拿锁、重读记录与比较原身份；组件已卸载或新操作已取代旧记录时丢弃迟到结果。加速保存新 Hash 与原 Hash；同发送方、同 nonce 的取消／改付分别显示 cancelled／replaced，不能用替换交易的成功回执宣称原支付成功。新增替换元数据兼容既有 v1 记录；拿到元数据后刷新可直接验证新 Hash。若节点已不保留原 Pending，或替换早于本轮观察且 SDK 未能发现，不猜测取消／失败，保留 Hash 暂停并供用户核对钱包。
+
+学习入口：`lib/nativeTransferReceipt.ts` 负责等待与核对链上事实；`useNativeTransferOperation.ts` 负责查询生命周期、短锁落盘和余额失效；`NativeTransferStatus.tsx` 只展示等待／暂停／终态。没有 Hash 的中断仍需人工核对钱包并关联 Hash，不自动猜测或重发。没有引入 Store、通用交易框架或其他业务。
+
+本批验证：462 项单元／组件测试通过、2 项真实 PostgreSQL／Redis 集成跳过；TypeScript、ESLint、Diff 与 Webpack production build 通过；4 项 Chromium E2E 通过，Pending 刷新后自动取得回执，不再点击查询按钮。覆盖超时继续查询、网络有界重试、取消／替换核对、迟到结果与卸载丢弃、存储兼容。浏览器使用受控钱包／RPC，真实 MetaMask 的加速／取消及真实链上发送仍未验证；既有 Viem/Ox Tempo 构建 warning 保留。
 
 ## 历史里程碑目标
 

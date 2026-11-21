@@ -13,7 +13,11 @@ interface OperationBase {
 }
 export type NativeTransferOperation = OperationBase & (
   | { stage: 'awaiting-wallet' }
-  | { stage: 'submitted' | 'confirmed' | 'reverted'; hash: Hash }
+  | {
+    stage: 'submitted' | 'confirmed' | 'reverted' | 'cancelled' | 'replaced'
+    hash: Hash
+    replacement?: { originalHash: Hash; nonce: number; reason: 'repriced' | 'cancelled' | 'replaced' }
+  }
 )
 
 export function readNativeTransferOperation(storage: Pick<Storage, 'getItem'>): NativeTransferOperation | null {
@@ -28,9 +32,18 @@ export function readNativeTransferOperation(storage: Pick<Storage, 'getItem'>): 
     || item.recipient.toLowerCase() === zeroAddress
     || typeof item.value !== 'string' || !/^[1-9]\d{0,77}$/.test(item.value) || BigInt(item.value) >= BigInt(2) ** BigInt(256)
     || typeof item.createdAt !== 'number' || !Number.isSafeInteger(item.createdAt) || item.createdAt < 0
-    || !['awaiting-wallet', 'submitted', 'confirmed', 'reverted'].includes(String(item.stage))
+    || !['awaiting-wallet', 'submitted', 'confirmed', 'reverted', 'cancelled', 'replaced'].includes(String(item.stage))
     || (item.stage !== 'awaiting-wallet' && (typeof item.hash !== 'string' || !isHash(item.hash)))
     || (item.stage === 'awaiting-wallet' && item.hash !== undefined)) throw new Error('Invalid ETH operation record')
+  const replacement = item.replacement as Record<string, unknown> | undefined
+  if (replacement !== undefined && (!replacement || typeof replacement !== 'object'
+    || item.stage === 'awaiting-wallet'
+    || typeof replacement.originalHash !== 'string' || !isHash(replacement.originalHash)
+    || replacement.originalHash.toLowerCase() === String(item.hash).toLowerCase()
+    || typeof replacement.nonce !== 'number' || !Number.isSafeInteger(replacement.nonce) || replacement.nonce < 0
+    || !['repriced', 'cancelled', 'replaced'].includes(String(replacement.reason)))) throw new Error('Invalid ETH replacement record')
+  if ((['cancelled', 'replaced'].includes(String(item.stage)) && replacement?.reason !== item.stage)
+    || (['confirmed', 'reverted'].includes(String(item.stage)) && replacement && replacement.reason !== 'repriced')) throw new Error('Invalid ETH replacement stage')
   return value as NativeTransferOperation
 }
 

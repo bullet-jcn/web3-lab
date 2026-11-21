@@ -1,6 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { parseEther, TransactionReceiptNotFoundError } from 'viem'
+import { parseEther, TransactionReceiptNotFoundError, WaitForTransactionReceiptTimeoutError } from 'viem'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { getBalanceQueryKey } from 'wagmi/query'
 import type { ReactNode } from 'react'
@@ -13,11 +13,11 @@ const RECIPIENT = '0x2222222222222222222222222222222222222222'
 const HASH = `0x${'a'.repeat(64)}` as const
 const mocks = vi.hoisted(() => ({
   connection: { status: 'connected', address: '0x1111111111111111111111111111111111111111', chainId: 11155111, connector: { uid: 'wallet-a' } },
-  getBalance: vi.fn(), estimateGas: vi.fn(), estimateFeesPerGas: vi.fn(), sendTransaction: vi.fn(), getTransaction: vi.fn(), getTransactionReceipt: vi.fn(),
+  getBalance: vi.fn(), estimateGas: vi.fn(), estimateFeesPerGas: vi.fn(), sendTransaction: vi.fn(), getTransaction: vi.fn(), getTransactionReceipt: vi.fn(), waitForTransactionReceipt: vi.fn(),
 }))
 vi.mock('wagmi', () => ({
   useConfig: () => ({}),
-  usePublicClient: () => ({ getBalance: mocks.getBalance, estimateGas: mocks.estimateGas, estimateFeesPerGas: mocks.estimateFeesPerGas, getTransaction: mocks.getTransaction, getTransactionReceipt: mocks.getTransactionReceipt }),
+  usePublicClient: () => ({ getBalance: mocks.getBalance, estimateGas: mocks.estimateGas, estimateFeesPerGas: mocks.estimateFeesPerGas, getTransaction: mocks.getTransaction, getTransactionReceipt: mocks.getTransactionReceipt, waitForTransactionReceipt: mocks.waitForTransactionReceipt }),
 }))
 vi.mock('wagmi/actions', () => ({ getConnection: () => mocks.connection, sendTransaction: (...args: unknown[]) => mocks.sendTransaction(...args) }))
 const review = createTransferReview({
@@ -54,8 +54,104 @@ describe('ETH submission and receipt checks', () => {
     mocks.estimateGas.mockResolvedValue(BigInt(21000))
     mocks.estimateFeesPerGas.mockResolvedValue({ maxFeePerGas: BigInt(2000000000), maxPriorityFeePerGas: BigInt(1000000000) })
     mocks.sendTransaction.mockResolvedValue(HASH)
-    mocks.getTransaction.mockResolvedValue({ hash: HASH, from: ACCOUNT, to: RECIPIENT, value: parseEther('0.1') })
+    mocks.getTransaction.mockResolvedValue({ hash: HASH, from: ACCOUNT, to: RECIPIENT, value: parseEther('0.1'), input: '0x', nonce: 0 })
     mocks.getTransactionReceipt.mockResolvedValue({ status: 'success', transactionHash: HASH })
+    mocks.waitForTransactionReceipt.mockImplementation(() => new Promise(() => {}))
+  })
+
+  it.each(['success', 'reverted'] as const)('automatically restores a known hash and accepts its %s receipt on the original chain', async status => {
+    writeNativeTransferOperation(window.localStorage, submitted)
+    Object.assign(mocks.connection, { address: RECIPIENT, chainId: 1 })
+    mocks.waitForTransactionReceipt.mockResolvedValue({ status, transactionHash: HASH })
+    const { result } = await setup()
+    await waitFor(() => expect(result.current.operation?.stage).toBe(status === 'success' ? 'confirmed' : 'reverted'))
+    expect(readNativeTransferOperation(window.localStorage)?.stage).toBe(result.current.operation?.stage)
+    expect(mocks.waitForTransactionReceipt).toHaveBeenCalledWith(expect.objectContaining({ hash: HASH, timeout: 120_000 }))
+    expect(mocks.sendTransaction).not.toHaveBeenCalled()
+  })
+
+  it('keeps the known hash on timeout and resumes without asking the wallet again', async () => {
+    writeNativeTransferOperation(window.localStorage, submitted)
+    mocks.waitForTransactionReceipt.mockRejectedValueOnce(new WaitForTransactionReceiptTimeoutError({ hash: HASH }))
+    const { result } = await setup()
+    await waitFor(() => expect(result.current.trackingState).toBe('paused'))
+    expect(result.current.operation).toMatchObject({ stage: 'submitted', hash: HASH })
+    expect(mocks.waitForTransactionReceipt).toHaveBeenCalledTimes(1)
+    mocks.waitForTransactionReceipt.mockResolvedValue({ status: 'success', transactionHash: HASH })
+    act(() => { result.current.retryTracking() })
+    await waitFor(() => expect(result.current.operation?.stage).toBe('confirmed'))
+    expect(mocks.sendTransaction).not.toHaveBeenCalled()
+  })
+
+  it('retries a network error once, then pauses while preserving the record', async () => {
+    writeNativeTransferOperation(window.localStorage, submitted)
+    mocks.waitForTransactionReceipt.mockRejectedValue(new Error('offline'))
+    const { result } = await setup()
+    await waitFor(() => expect(result.current.trackingState).toBe('paused'), { timeout: 3500 })
+    expect(mocks.waitForTransactionReceipt).toHaveBeenCalledTimes(2)
+    expect(readNativeTransferOperation(window.localStorage)).toMatchObject({ stage: 'submitted', hash: HASH })
+  })
+
+  it('does not automatically query or send an interrupted request without a hash', async () => {
+    writeNativeTransferOperation(window.localStorage, awaiting)
+    await setup()
+    expect(mocks.waitForTransactionReceipt).not.toHaveBeenCalled()
+    expect(mocks.sendTransaction).not.toHaveBeenCalled()
+  })
+
+  it('waits without holding a write lock and drops a result after unmount', async () => {
+    writeNativeTransferOperation(window.localStorage, submitted)
+    let resolve!: (value: unknown) => void
+    mocks.waitForTransactionReceipt.mockImplementation(() => new Promise(done => { resolve = done }))
+    const view = await setup()
+    await waitFor(() => expect(mocks.waitForTransactionReceipt).toHaveBeenCalledTimes(1))
+    expect(navigator.locks.request).not.toHaveBeenCalled()
+    view.unmount()
+    await act(async () => { resolve({ status: 'success', transactionHash: HASH }) })
+    expect(readNativeTransferOperation(window.localStorage)).toEqual(submitted)
+    expect(mocks.getTransaction).not.toHaveBeenCalled()
+  })
+
+  it('persists a verified cancellation and allows a new transfer only after completion', async () => {
+    const replacementHash = `0x${'b'.repeat(64)}` as const
+    const original = { hash: HASH, from: ACCOUNT, to: RECIPIENT, value: review.value, input: '0x', nonce: 7 }
+    const transaction = { ...original, hash: replacementHash, to: ACCOUNT, value: BigInt(0) }
+    const receipt = { status: 'success', transactionHash: replacementHash }
+    writeNativeTransferOperation(window.localStorage, submitted)
+    mocks.waitForTransactionReceipt.mockImplementation(async ({ onReplaced }) => {
+      onReplaced({ replacedTransaction: original, transaction, transactionReceipt: receipt, reason: 'cancelled' })
+      return receipt
+    })
+    mocks.getTransaction.mockResolvedValue(transaction)
+    const { result } = await setup()
+    await waitFor(() => expect(result.current.operation?.stage).toBe('cancelled'))
+    expect(readNativeTransferOperation(window.localStorage)).toMatchObject({ stage: 'cancelled', hash: replacementHash, replacement: { originalHash: HASH, nonce: 7 } })
+    await act(async () => { await result.current.finish() })
+    expect(readNativeTransferOperation(window.localStorage)).toBeNull()
+    expect(mocks.sendTransaction).not.toHaveBeenCalled()
+  })
+
+  it('does not commit a late receipt over a newer operation in storage', async () => {
+    writeNativeTransferOperation(window.localStorage, submitted)
+    let resolve!: (value: unknown) => void
+    mocks.waitForTransactionReceipt.mockImplementation(() => new Promise(done => { resolve = done }))
+    const { result } = await setup()
+    await waitFor(() => expect(mocks.waitForTransactionReceipt).toHaveBeenCalledTimes(1))
+    const newer = { ...awaiting, id: 'newer-operation' }
+    writeNativeTransferOperation(window.localStorage, newer)
+    await act(async () => { resolve({ status: 'success', transactionHash: HASH }) })
+    await waitFor(() => expect(result.current.operation).toEqual(newer))
+    expect(readNativeTransferOperation(window.localStorage)).toEqual(newer)
+  })
+
+  it('pauses on a mismatched receipt and never labels it successful', async () => {
+    writeNativeTransferOperation(window.localStorage, submitted)
+    mocks.waitForTransactionReceipt.mockResolvedValue({ status: 'success', transactionHash: HASH })
+    mocks.getTransaction.mockResolvedValue({ hash: HASH, from: ACCOUNT, to: ACCOUNT, value: BigInt(0), input: '0x', nonce: 0 })
+    const { result } = await setup()
+    await waitFor(() => expect(result.current.trackingMismatch).toBe(true))
+    expect(result.current.operation?.stage).toBe('submitted')
+    expect(mocks.waitForTransactionReceipt).toHaveBeenCalledTimes(1)
   })
 
   it('saves the marker before calling the wallet and binds the exact reviewed request', async () => {

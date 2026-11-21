@@ -24,10 +24,21 @@ describe('native transfer operation storage', () => {
     { ...base, stage: 'submitted' }, { ...base, chainId: 1 }, { ...base, value: '0.1' },
     { ...base, value: '-1' }, { ...base, account: 'invalid' }, { ...base, recipient: '0x0000000000000000000000000000000000000000' },
     { ...base, stage: 'awaiting-wallet', hash }, { ...base, stage: 'confirmed', hash: '0x123' },
+    { ...base, stage: 'cancelled', hash },
+    { ...base, stage: 'submitted', hash, replacement: { originalHash: hash, nonce: 0, reason: 'repriced' } },
+    { ...base, stage: 'submitted', hash, replacement: { originalHash: `0x${'b'.repeat(64)}`, nonce: -1, reason: 'repriced' } },
+    { ...base, stage: 'confirmed', hash, replacement: { originalHash: `0x${'b'.repeat(64)}`, nonce: 0, reason: 'cancelled' } },
   ])('rejects malformed records without silently deleting them %#', value => {
     const storage = memoryStorage()
     storage.setItem(NATIVE_OPERATION_KEY, JSON.stringify(value))
     expect(() => readNativeTransferOperation(storage)).toThrow()
     expect(storage.getItem(NATIVE_OPERATION_KEY)).not.toBeNull()
+  })
+
+  it.each(['confirmed', 'cancelled', 'replaced'] as const)('round-trips the latest hash and verified %s replacement identity', stage => {
+    const storage = memoryStorage()
+    const operation = { ...base, stage, hash, replacement: { originalHash: `0x${'b'.repeat(64)}` as const, nonce: 7, reason: stage === 'confirmed' ? 'repriced' as const : stage } }
+    writeNativeTransferOperation(storage, operation)
+    expect(readNativeTransferOperation(storage)).toEqual(operation)
   })
 })

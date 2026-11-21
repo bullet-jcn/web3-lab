@@ -19,6 +19,8 @@ type FixtureWindow = Window & {
 test('connects, isolates account and chain data, restores after refresh, and never requests SIWE', async ({ page, context }) => {
   const authRequests: string[] = []
   let failRpc = false
+  let receiptReady = false
+  let blockNumber = 16
   page.on('request', request => {
     const pathname = new URL(request.url()).pathname
     if (pathname.startsWith('/api/auth/')) authRequests.push(pathname)
@@ -101,12 +103,12 @@ test('connects, isolates account and chain data, restores after refresh, and nev
         }
         result = read(data)
       } else if (call.method === 'eth_chainId') result = '0xaa36a7'
-      else if (call.method === 'eth_blockNumber') result = '0x10'
+      else if (call.method === 'eth_blockNumber') result = `0x${(blockNumber++).toString(16)}`
       else if (call.method === 'eth_estimateGas') result = '0x5208'
       else if (call.method === 'eth_maxPriorityFeePerGas') result = '0x3b9aca00'
       else if (call.method === 'eth_getBlockByNumber') result = { baseFeePerGas: '0x3b9aca00', number: '0x10', gasLimit: '0x1c9c380', gasUsed: '0x5208', timestamp: '0x1', transactions: [] }
       else if (call.method === 'eth_getTransactionByHash') result = { hash: call.params[0], from: ALICE, to: BOB, value: `0x${BigInt('10000000000000000').toString(16)}`, nonce: '0x0', gas: '0x5208', input: '0x', type: '0x2', blockNumber: '0x10', transactionIndex: '0x0' }
-      else if (call.method === 'eth_getTransactionReceipt') result = { transactionHash: call.params[0], from: ALICE, to: BOB, status: '0x1', blockNumber: '0x10', transactionIndex: '0x0', gasUsed: '0x5208', cumulativeGasUsed: '0x5208', effectiveGasPrice: '0x77359400', logs: [], type: '0x2' }
+      else if (call.method === 'eth_getTransactionReceipt') result = receiptReady ? { transactionHash: call.params[0], from: ALICE, to: BOB, status: '0x1', blockNumber: '0x10', transactionIndex: '0x0', gasUsed: '0x5208', cumulativeGasUsed: '0x5208', effectiveGasPrice: '0x77359400', logs: [], type: '0x2' } : null
       else return { jsonrpc: '2.0', id: call.id, error: { code: -32601, message: 'Unsupported fixture RPC' } }
       return { jsonrpc: '2.0', id: call.id, result }
     }
@@ -257,15 +259,15 @@ test('connects, isolates account and chain data, restores after refresh, and nev
   await page.getByRole('link', { name: '总览', exact: true }).click()
   await page.evaluate(() => { const wallet = (window as unknown as FixtureWindow).__portfolioWallet; wallet.setAccount('0x2222222222222222222222222222222222222222'); wallet.setChain('0x1'); wallet.finishSend() })
   await page.getByRole('link', { name: '发送 ETH', exact: true }).click()
-  await expect(status).toContainText('已提交')
+  await expect(status).toContainText('等待链上确认')
   await expect(status).toContainText(ALICE)
   await expect(status).toContainText('Sepolia')
-  await expect(otherStatus).toContainText('已提交')
+  await expect(otherStatus).toContainText('等待链上确认')
   await other.close()
   await page.reload()
-  await expect(status).toContainText('已提交')
+  await expect(status).toContainText('等待链上确认')
   expect((await page.evaluate(() => (window as unknown as FixtureWindow).__portfolioWallet.methods)).filter(method => method === 'eth_sendTransaction')).toHaveLength(0)
-  await page.getByRole('button', { name: '查询链上结果' }).click()
+  receiptReady = true
   await expect(status).toContainText('链上执行成功')
   await page.getByRole('button', { name: '开始新的转账' }).click()
   await expect(status).toHaveCount(0)

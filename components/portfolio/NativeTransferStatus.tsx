@@ -9,10 +9,10 @@ import { Input } from '@/components/ui/input'
 
 export function NativeTransferStatus() {
   const submission = useNativeTransferController()
-  const { operation, notice, busy, task, restoreState } = submission
+  const { operation, notice, busy, task, restoreState, trackingState, trackingMismatch } = submission
   const [recoveryHash, setRecoveryHash] = useState('')
   if (!operation && !notice && restoreState === 'ready') return null
-  let label = '已提交，待查询链上结果'
+  let label = trackingState === 'paused' ? '暂时无法确认交易结果' : '等待链上确认'
   if (operation?.stage === 'awaiting-wallet') {
     label = '提交结果待核对'
     if (task === 'wallet') label = '等待钱包确认'
@@ -20,6 +20,8 @@ export function NativeTransferStatus() {
   }
   if (operation?.stage === 'confirmed') label = '链上执行成功'
   if (operation?.stage === 'reverted') label = '链上执行失败'
+  if (operation?.stage === 'cancelled') label = '原转账已取消'
+  if (operation?.stage === 'replaced') label = '原转账已被替换'
   return <section aria-label="ETH 交易状态" className="mb-6 space-y-3 rounded-2xl border p-5 text-sm" aria-live="polite">
     {restoreState === 'loading' && <p>正在读取转账记录…</p>}
     {restoreState === 'error' && <div className="space-y-3">
@@ -39,7 +41,14 @@ export function NativeTransferStatus() {
       <p>{formatEther(BigInt(operation.value))} ETH</p>
       {'hash' in operation && <>
         <TransactionExplorerLink chainId={operation.chainId} hash={operation.hash} label="查看交易" />
-        <Button variant="outline" disabled={busy} onClick={() => { void submission.checkReceipt() }}>{task === 'receipt' ? '正在查询…' : '查询链上结果'}</Button>
+        {operation.replacement && <div className="space-y-2">
+          <TransactionExplorerLink chainId={operation.chainId} hash={operation.replacement.originalHash} label="查看原交易" />
+          <p>{operation.replacement.reason === 'repriced' ? '费用已调整，正在展示同一笔转账的新 Hash。' : '原交易已由同一账户、同一 nonce 的另一笔交易替换，不代表原收款地址收到 ETH。'}</p>
+        </div>}
+        {operation.stage === 'submitted' && <p>{trackingState === 'paused'
+          ? trackingMismatch ? '查询到的交易与原记录不一致，请先核对钱包活动。Hash 和记录已保留。' : '查询超时或网络暂不可用，Hash 和记录已保留；恢复查询不会重新转账。'
+          : '正在自动查询回执，刷新或切换页面后仍可继续追踪。'}</p>}
+        {operation.stage === 'submitted' && trackingState === 'paused' && <Button variant="outline" disabled={busy} onClick={submission.retryTracking}>继续查询链上结果</Button>}
       </>}
       {operation.stage === 'awaiting-wallet' && !busy && restoreState === 'ready' && <div className="space-y-3">
         <p>尚未获得交易 Hash，当前无法判断是否已发送。请先核对钱包活动，本页不会自动重发。</p>
@@ -56,7 +65,7 @@ export function NativeTransferStatus() {
           if (window.confirm('请先取消钱包中仍在等待的请求，并核对钱包活动。仅清除本地记录不会取消可能已发送的链上交易。确认清除？')) void submission.discardUnresolved()
         }}>已核对钱包，清除本地记录</Button>
       </div>}
-      {['confirmed', 'reverted'].includes(operation.stage) && <>
+      {['confirmed', 'reverted', 'cancelled', 'replaced'].includes(operation.stage) && <>
         <p className="text-xs text-muted-foreground">结果依据当前查询到的区块回执，尚不等于最终确定性。</p>
         <Button variant="outline" onClick={() => { void submission.finish() }} disabled={busy}>开始新的转账</Button>
       </>}

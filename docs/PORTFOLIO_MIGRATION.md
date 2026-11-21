@@ -4,8 +4,8 @@
 
 - Keep this repository. The product scope is an external-wallet EVM DApp: connection/reconnection,
   asset reads, ordinary ETH/ERC-20 transfers, and accurate transaction tracking/recovery.
-- Latest approved scope (2026-11-19): overview, wallet entry and Sepolia ETH/USDC balances, plus
-  ETH preparation, wallet submission, persisted operation records and manual receipt checks. SIWE/cloud features
+- Latest approved scope (2026-11-21): overview, wallet entry and Sepolia ETH/USDC balances, plus
+  ETH preparation, wallet submission, persisted operation records and automatic receipt tracking. SIWE/cloud features
   and ERC-20 sending are deferred, not a prerequisite or next milestone.
 - The user owns business decisions, architecture trade-offs, acceptance criteria, and learning.
   Codex implements agreed changes, explains important boundaries, reviews, and verifies the result.
@@ -31,7 +31,7 @@
 ## Route and runtime decisions
 
 - `/` now redirects to `/portfolio`; the previous workbench is no longer mounted or linked.
-- Current routes: `/portfolio` and `/portfolio/send` (ETH sending/manual receipt checks). Activity remains absent.
+- Current routes: `/portfolio` and `/portfolio/send` (ETH sending/automatic receipt tracking). Activity remains absent.
 - Root `app/layout.tsx` and `app/providers.tsx` remain the common runtime/provider boundary.
 - `app/portfolio/layout.tsx`, page components, and PortfolioShell are Server Components.
   PortfolioNav is a small Client Component for two-route highlighting. PortfolioWalletEntry,
@@ -235,6 +235,25 @@ Ox Tempo Webpack warning remains. No dependencies, environment settings or relea
 - 已查看截图：send-form-desktop.png、send-desktop.png、send-mobile.png，以及桌面／手机暗色
   Review，均由受控钱包和 RPC 生成，位于忽略提交的 test-results。没有真实发币或真实手机验证。
 - 总览空状态、恢复操作对话框和全局 Button 动画规范保留为后续独立调整，不扩大本批范围。
+
+## 已知 Hash 自动追踪（2026-11-21）
+
+- 仅补回执观察：应用级控制器中的 TanStack Query 等待固定 Sepolia／操作 ID／Hash；没有 Hash
+  时不启动等待，不请求签名或猜测交易标识。导航不重建控制器，刷新从原记录重新追踪。
+- 使用 Viem 的原始 Receipt 区分 success／reverted。每轮最多等待 120 秒、4 秒轮询；可重试的
+  读取错误额外重试一次，超时和内容不匹配直接暂停。暂停保留原记录，用户可继续查询。
+  Query 管请求状态，持久化操作管交易事实；网络错误不会写成链上失败。
+- 等待不占用 Web Lock。结果核对完成后短暂排队拿锁，重读记录并核对操作 ID、账户、链、
+  收款人、金额和原 Hash；新操作、卸载或已过期的观察结果不能覆盖当前记录。
+- 加速核对发送方／nonce／原支付内容后保存新 Hash 和原 Hash。取消、改付分别为 cancelled／
+  replaced；另一笔交易执行成功不代表原支付成功。扩展字段兼容旧 v1 记录和现有固定锁键。
+  已保存替换元数据的记录刷新后直接验证新 Hash；未发现替换证据时保留未知状态，不猜测终态。
+- 正常确认和 Revert 都会使原链相关地址的 ETH 余额缓存失效。没有新增依赖、Store、Provider
+  或通用交易框架；原来的未返回 Hash 恢复入口及钱包拒绝／不确定提交边界保留。
+- 验证：462 项单元／组件测试通过、2 项真实服务集成跳过，TypeScript／ESLint／Diff／Webpack
+  production build 通过；4 项 Chromium E2E 通过，Pending 刷新后无需点击查询即可确认。
+  单元测试覆盖超时恢复、网络有界重试、替换身份、迟到结果、卸载丢弃与 v1 存储兼容。
+  E2E 是受控钱包／RPC；真实 MetaMask 加速／取消和真实链上发送未验证，既有构建 warning 保留。
 
 ## 学习协作约定与连接状态索引（历史：2026-11-19，36ca945）
 
