@@ -1,12 +1,25 @@
 # Bullet Portfolio migration checkpoint
 
+## Wallet scope closed (2026-11-21)
+
+- User approved committing the receive flow and closing wallet feature development. The scope below
+  is frozen; continue only for concrete bug fixes, learning, or explicitly requested acceptance work.
+- Connection/reconnection, account/chain isolation, Sepolia ETH/registered USDC balances and ordinary
+  sending, Review, transaction tracking/recovery, and address/QR receiving form the completed code scope.
+- Local checks passed: 514 unit/component tests, TypeScript, ESLint, Webpack production build, and
+  the relevant Chromium portfolio scenario; 2 real-service integration cases were skipped.
+- Real-phone QR scanning, complete real-wallet receiving/sending and replacement/cancellation still
+  need acceptance evidence. Do not describe this checkpoint as production/mainnet certification.
+- No automatic push, release, new business module, SIWE/cloud restoration, or advanced wallet expansion.
+
 ## Product and collaboration boundary
 
 - Keep this repository. The product scope is an external-wallet EVM DApp: connection/reconnection,
   asset reads, ordinary ETH/ERC-20 transfers, and accurate transaction tracking/recovery.
 - Latest approved scope (2026-11-21): overview, wallet entry and Sepolia ETH/USDC balances, plus
   ETH and registered Sepolia USDC preparation, wallet submission, persisted operation records and automatic receipt
-  tracking. USDC success requires matching Transfer evidence. Real-wallet send acceptance is pending; SIWE/cloud features stay deferred.
+  tracking, plus a lightweight receive dialog in the overview. USDC success requires matching Transfer evidence.
+  Real-wallet send acceptance is pending; SIWE/cloud features stay deferred.
 - The user owns business decisions, architecture trade-offs, acceptance criteria, and learning.
   Codex implements agreed changes, explains important boundaries, reviews, and verifies the result.
   Do not assign routine file creation as the user's learning goal.
@@ -35,7 +48,8 @@
 - Root `app/layout.tsx` and `app/providers.tsx` remain the common runtime/provider boundary.
 - `app/portfolio/layout.tsx`, page components, and PortfolioShell are Server Components.
   PortfolioNav is a small Client Component for two-route highlighting. PortfolioWalletEntry,
-  PortfolioBalances and TransferPanel contain interaction/queries; ThemeToggle reuses existing UI.
+  PortfolioBalances and TransferPanel contain interaction/queries; ReceiveDialog displays the current
+  verified account with a locally rendered address QR and clipboard feedback; ThemeToggle reuses existing UI.
 - No duplicate WagmiProvider/QueryClientProvider, wallet state store, or new backend is introduced.
 - Use Grid for the desktop sidebar/content relationship and Flexbox for rows and vertical flow.
   Small screens use a top navigation. Avoid viewport-fixed content heights and page-wide overflow.

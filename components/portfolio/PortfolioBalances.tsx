@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { SEPOLIA_USDC_ASSET } from '@/lib/assetRegistry'
 import { WRITE_CHAIN } from '@/lib/chains'
 import { isWalletConnectionReady } from '@/lib/walletConnection'
+import { ReceiveDialog } from './ReceiveDialog'
 
 export function PortfolioBalances() {
   const connection = useConnection()
@@ -50,6 +51,9 @@ export function PortfolioBalances() {
 
   return (
     <div>
+      <div className="mb-4 flex justify-end">
+        {connection.address && <ReceiveDialog address={connection.address} />}
+      </div>
       <ul aria-label="Sepolia 资产余额" className="divide-y overflow-hidden rounded-2xl border bg-card">
         {assets.map(({ symbol, name, mark, decimals, value, query }) => (
           <li key={symbol} className="flex items-center gap-3 px-5 py-5 sm:gap-4" aria-label={`${symbol} 余额`}>

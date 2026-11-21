@@ -42,6 +42,7 @@ describe('PortfolioBalances', () => {
     mocks.connection.status = status
     render(<PortfolioBalances />)
     expect(screen.queryByRole('list')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '收款' })).not.toBeInTheDocument()
     expect(mocks.nativeOptions).toHaveBeenCalledWith(expect.objectContaining({ query: expect.objectContaining({ enabled: false }) }))
     expect(mocks.tokenOptions).toHaveBeenCalledWith(expect.objectContaining({ query: expect.objectContaining({ enabled: false }) }))
   })
@@ -52,6 +53,7 @@ describe('PortfolioBalances', () => {
     mocks.switchError = new Error('private RPC endpoint')
     render(<PortfolioBalances />)
     expect(screen.queryByRole('list')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '收款' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '切换到 Sepolia' }))
     expect(mocks.switchChain).toHaveBeenCalledWith({ chainId: 11155111 })
     expect(screen.getByRole('alert')).not.toHaveTextContent('private RPC endpoint')
@@ -61,12 +63,28 @@ describe('PortfolioBalances', () => {
   it('treats read failure as unknown even when the query still has old data', () => {
     mocks.native.isError = true
     render(<PortfolioBalances />)
+    expect(screen.getByRole('button', { name: '收款' })).toBeEnabled()
     expect(screen.getByTestId('eth-balance')).toHaveTextContent('—')
     expect(screen.getByTestId('usdc-balance')).toHaveTextContent('1.234567')
     expect(screen.queryByText(/支持资产余额为 0/)).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '重新读取 ETH 余额' }))
     expect(mocks.native.refetch).toHaveBeenCalledTimes(1)
     expect(mocks.token.refetch).not.toHaveBeenCalled()
+  })
+
+  it('removes an open receive dialog when the chain changes or the connection is lost', () => {
+    const { rerender } = render(<PortfolioBalances />)
+    fireEvent.click(screen.getByRole('button', { name: '收款' }))
+    expect(screen.getByRole('dialog', { name: '接收资产' })).toBeInTheDocument()
+    mocks.connection.chainId = 1
+    rerender(<PortfolioBalances />)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    mocks.connection.chainId = 11155111
+    rerender(<PortfolioBalances />)
+    fireEvent.click(screen.getByRole('button', { name: '收款' }))
+    mocks.connection.status = 'disconnected'
+    rerender(<PortfolioBalances />)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
   it('shows zero only after successful reads, and updates query identity on account changes', () => {
