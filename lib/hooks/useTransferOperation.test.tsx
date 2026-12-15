@@ -394,6 +394,10 @@ describe('ETH submission and receipt checks', () => {
     const sender = getBalanceQueryKey({ address: ACCOUNT, chainId: 11155111 })
     const recipient = getBalanceQueryKey({ address: RECIPIENT, chainId: 11155111 })
     const otherChain = getBalanceQueryKey({ address: ACCOUNT, chainId: 1 })
+    const history = ['activity', 11155111, ACCOUNT.toLowerCase(), 'fromAddress']
+    const incoming = ['activity', 11155111, RECIPIENT.toLowerCase(), 'toAddress']
+    const otherHistory = ['activity', 84532, ACCOUNT.toLowerCase(), 'fromAddress']
+    for (const key of [history, incoming, otherHistory]) queryClient.setQueryData(key, [])
     for (const key of [sender, recipient, otherChain]) queryClient.setQueryData(key, { value: BigInt(1) })
     mocks.getTransactionReceipt.mockResolvedValue({ status, transactionHash: HASH })
     const { result } = await setup()
@@ -401,6 +405,9 @@ describe('ETH submission and receipt checks', () => {
     expect(queryClient.getQueryState(sender)?.isInvalidated).toBe(true)
     expect(queryClient.getQueryState(recipient)?.isInvalidated).toBe(true)
     expect(queryClient.getQueryState(otherChain)?.isInvalidated).toBe(false)
+    expect(queryClient.getQueryState(history)?.isInvalidated).toBe(true)
+    expect(queryClient.getQueryState(incoming)?.isInvalidated).toBe(true)
+    expect(queryClient.getQueryState(otherHistory)?.isInvalidated).toBe(false)
   })
 
   it('revalidates USDC and sends exactly the reviewed contract calldata with zero native value', async () => {

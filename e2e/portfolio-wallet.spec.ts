@@ -26,6 +26,9 @@ test('connects, isolates account and chain data, restores after refresh, and nev
   let blockNumber = 16
   const tokenCalls: Array<{ to: string; from?: string; data: Hex }> = []
   let tokenMode = false
+  let rejectOutgoingHistory = true
+  let activityReceipts = 0
+  const inboundHash = `0x${'c'.repeat(64)}`
   const tokenData = encodeFunctionData({ abi: erc20Abi, functionName: 'transfer', args: [BOB, BigInt(1250000)] })
   page.on('request', request => {
     const pathname = new URL(request.url()).pathname
@@ -95,7 +98,21 @@ test('connects, isolates account and chain data, restores after refresh, and nev
     const reply = (call: { id: number; method: string; params: unknown[] }) => {
       if (failRpc) return { jsonrpc: '2.0', id: call.id, error: { code: -32000, message: 'Fixture RPC unavailable' } }
       let result: unknown
-      if (call.method === 'eth_getBalance') result = call.params[0] === ALICE ? `0x${BigInt(incomingBalance ? '3000000000000000000' : '2000000000000000000').toString(16)}` : '0x0'
+      if (call.method === 'alchemy_getAssetTransfers') {
+        const filter = call.params[0] as { fromAddress?: string; toAddress?: string }
+        if (rejectOutgoingHistory && filter.fromAddress === ALICE) {
+          return { jsonrpc: '2.0', id: call.id, error: { code: -32000, message: 'Unavailable' } }
+        }
+        const incoming = filter.toAddress === ALICE && new URL(request.url()).hostname === 'eth-sepolia.g.alchemy.com'
+        result = { transfers: incoming ? [{
+          from: BOB, to: ALICE, category: 'erc20', hash: inboundHash, blockNum: '0x10',
+          uniqueId: inboundHash + ':log:1', metadata: { blockTimestamp: '2026-11-21T14:15:00Z' },
+          rawContract: { address: SEPOLIA_USDC_ASSET.address, value: '0x1312d0', decimal: '0x6' },
+        }] : [] }
+      } else if (call.method === 'eth_getTransactionReceipt' && call.params[0] === inboundHash) {
+        activityReceipts++
+        result = { transactionHash: inboundHash, from: BOB, to: SEPOLIA_USDC_ASSET.address, blockNumber: '0x10', status: '0x1', logs: [] }
+      } else if (call.method === 'eth_getBalance') result = call.params[0] === ALICE ? `0x${BigInt(incomingBalance ? '3000000000000000000' : '2000000000000000000').toString(16)}` : '0x0'
       else if (call.method === 'eth_call') {
         const transaction = call.params[0] as { to: string; from?: string; data: Hex }
         const data = transaction.data
@@ -132,7 +149,8 @@ test('connects, isolates account and chain data, restores after refresh, and nev
 
   await page.goto('/')
   await expect(page).toHaveURL(/\/portfolio$/)
-  await expect(page.getByRole('link', { name: /工作台|交易记录/ })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: '交易记录' })).toBeVisible()
+  await expect(page.getByRole('link', { name: /工作台/ })).toHaveCount(0)
   // 多钱包在矮屏下必须留在视口内，并能滚动访问完整列表。
   await page.evaluate(() => {
     for (let index = 3; index <= 6; index++) window.dispatchEvent(new CustomEvent('eip6963:announceProvider', { detail: {
@@ -231,6 +249,37 @@ test('connects, isolates account and chain data, restores after refresh, and nev
   await expect(page.getByTestId('eth-balance')).toHaveText('2')
   await expect(page.getByTestId('usdc-balance')).toHaveText('12.5')
 
+  await page.getByRole('link', { name: '交易记录' }).click()
+  await expect(page.getByRole('heading', { name: '交易记录' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Ethereum Sepolia', exact: true })).toBeVisible()
+  if (await page.getByText('当前环境未配置交易历史服务。').count()) {
+    await expect(page.getByRole('link', { name: /查看完整账户记录/ })).toBeVisible()
+  } else {
+    await expect(page.getByText('转出记录读取失败', { exact: false })).toBeVisible()
+    await expect(page.getByText('+1.25 USDC')).toBeVisible()
+    expect(activityReceipts).toBe(0)
+    rejectOutgoingHistory = false
+    await page.getByRole('button', { name: '刷新记录' }).click()
+    await expect(page.getByText('转出记录读取失败', { exact: false })).toHaveCount(0)
+    await page.getByText('+1.25 USDC').click()
+    await expect(page.getByText('执行成功', { exact: true })).toBeVisible()
+    await expect(page.getByRole('link', { name: /查看交易/ })).toHaveAttribute('href', 'https://sepolia.etherscan.io/tx/' + inboundHash)
+    await page.screenshot({ path: test.info().outputPath('activity-desktop.png'), fullPage: true })
+    await page.setViewportSize({ width: 320, height: 640 })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await page.screenshot({ path: test.info().outputPath('activity-mobile.png'), fullPage: true })
+    await page.getByRole('button', { name: 'Base Sepolia', exact: true }).click()
+    await expect(page.getByText(/暂无匹配记录/)).toBeVisible()
+    await expect(page.getByText('+1.25 USDC')).toHaveCount(0)
+    await page.getByRole('button', { name: 'Ethereum Sepolia', exact: true }).click()
+    await expect(page.getByText('+1.25 USDC')).toBeVisible()
+    await page.evaluate(address => (window as unknown as FixtureWindow).__portfolioWallet.setAccount(address), BOB)
+    await expect(page.getByText(/暂无匹配记录/)).toBeVisible()
+    await expect(page.getByText('+1.25 USDC')).toHaveCount(0)
+    await page.evaluate(address => (window as unknown as FixtureWindow).__portfolioWallet.setAccount(address), ALICE)
+    await page.setViewportSize({ width: 1280, height: 900 })
+  }
+  await expect(page.getByRole('link', { name: '发送资产', exact: true })).toBeVisible()
   await page.getByRole('link', { name: '发送资产', exact: true }).click()
   await expect(page).toHaveTitle('发送资产 | Bullet Portfolio')
   // USDC 第一批仅到复核：真实 ABI 编解码与模拟，禁止进入钱包提交。
@@ -324,6 +373,8 @@ test('connects, isolates account and chain data, restores after refresh, and nev
 
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 844 })
+    await expect(page.getByRole('link', { name: '总览', exact: true })).toHaveAttribute('aria-current', 'page')
+    await expect(page.getByTestId('base-eth-balance')).toBeVisible()
     const dimensions = await page.evaluate(() => ({ viewport: innerWidth, content: document.documentElement.scrollWidth }))
     expect(dimensions.content).toBeLessThanOrEqual(dimensions.viewport)
     if (width === 390) await page.screenshot({ path: test.info().outputPath('overview-mobile.png'), fullPage: true })

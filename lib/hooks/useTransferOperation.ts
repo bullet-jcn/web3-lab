@@ -105,8 +105,9 @@ export function useTransferOperation(): TransferController {
     }
   }, [])
 
-  const invalidateBalances = useCallback((item: TransferOperation) => {
+  const invalidatePortfolio = useCallback((item: TransferOperation) => {
     for (const address of new Set([item.account, item.recipient])) {
+      void queryClient.invalidateQueries({ queryKey: ['activity', item.chainId, address.toLowerCase()] })
       void queryClient.invalidateQueries({ queryKey: getBalanceQueryKey({ address, chainId: item.chainId }) })
       if (item.kind === 'erc20') void queryClient.invalidateQueries({ queryKey: readContractQueryKey({ address: item.tokenAddress, chainId: item.chainId, functionName: 'balanceOf', args: [address] }) })
     }
@@ -122,7 +123,7 @@ export function useTransferOperation(): TransferController {
         if (!isActive() || activeTask.current || item?.stage !== 'submitted' || !matches(item)) return
         if (!matches(readTransferOperation(window.localStorage))) { restore(); return }
         if (save(result.completed)) setNotice(null)
-        invalidateBalances(item)
+        invalidatePortfolio(item)
       })
     } catch {
       if (isActive()) {
@@ -130,7 +131,7 @@ export function useTransferOperation(): TransferController {
         setNotice('无法安全保存链上结果，交易记录已保留，请重新读取。')
       }
     }
-  }, [invalidateBalances, restore, save])
+  }, [invalidatePortfolio, restore, save])
 
   const tracked = operation && 'hash' in operation ? operation : null
   const trackingEnabled = restoreState === 'ready' && tracked?.stage === 'submitted' && task === 'idle' && !!client
@@ -284,8 +285,8 @@ export function useTransferOperation(): TransferController {
         const receipt = await client.getTransactionReceipt({ hash })
         const result = verifyTransferReceipt(tracked, transaction, receipt)
         if (save(result.completed)) setNotice(null)
-        // 成功和 Revert 都可能改变 ETH 余额；只失效原链及相关地址的余额查询。
-        invalidateBalances(item)
+        // 成功和 Revert 都可能改变 ETH 余额；只刷新原链相关账户的资产和历史。
+        invalidatePortfolio(item)
       } catch (error) {
         const message = error instanceof TransactionReceiptNotFoundError ? '尚未取得回执，将继续自动查询。' : '暂时无法查询链上结果，交易记录已保留，请重试。'
         setNotice((persistenceFailed ? 'Hash 保存失败，请先自行记录。' : '') + message)

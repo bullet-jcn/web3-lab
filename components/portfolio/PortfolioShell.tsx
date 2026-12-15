@@ -11,7 +11,7 @@ function Brand() {
       <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-foreground text-background">
         <Command aria-hidden="true" className="size-5" />
       </span>
-      <span>
+      <span className="hidden min-[360px]:block">
         <span className="block text-base font-semibold tracking-tight">Bullet<span className="text-emerald-600 dark:text-emerald-400">.</span></span>
         <span className="block text-[10px] font-medium uppercase tracking-[0.18em] text-muted-foreground">Portfolio</span>
       </span>
