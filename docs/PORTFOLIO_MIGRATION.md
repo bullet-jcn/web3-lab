@@ -1,5 +1,67 @@
 # Bullet Portfolio migration checkpoint
 
+## v1 review candidate (2026-12-15)
+
+The current branch descends from main at `9ef611c`. Keep main unchanged until review.
+Wallet UX corrections (`b37481d`) and the previously reviewed cleanup (`7ea1063`) are committed.
+`694f854` retires the Gemini endpoint, SDK, sample UI, its private helpers and alert. Shared
+permission checks and the existing auth/account backend remain. No persisted records were migrated.
+`d669bf2` reuses the multi-chain balance hook and retires the two obsolete balance views.
+`8423345` adds independent transfer history, receipt lookups and narrow-screen coverage.
+
+Local evidence from a fresh install: TypeScript, ESLint, 487 passing Vitest cases, Webpack build,
+5 Chromium tests. Two service tests skipped without PostgreSQL and Redis. The test count changed
+with the removed demo suites. The local Turbopack CSS worker could not bind its port. The Webpack
+build retains the viem/ox dynamic import warning. Public read-only probes returned ETH history on
+both test networks and USDC on Ethereum Sepolia. No wallet was signed or funded during this review.
+The older inventories below are historical snapshots.
+
+## Current v1.0 product scope (2026-12-14)
+
+- Bullet Portfolio v1.0 covers asset lookup, recent onchain transfer history, sending and receiving.
+  The current step is short real-wallet acceptance. Portfolio Overview/Assets and Activity follow,
+  with transfer security checked during Wallet and release acceptance.
+- Follow the existing [development plan and acceptance criteria](BULLET_PORTFOLIO_DEVELOPMENT.md#8-一次一个模块的开发与学习).
+  Review product scope, data and implementation before each feature. FlowPay is the separate payments project.
+- Reassess cleanup candidates against this roadmap. Unmounted multi-chain/security/auth code may
+  still be useful; its old static "unreachable" classification alone does not authorize retirement.
+
+## Conservative cleanup executed (2026-11-22)
+
+User authorized removing confirmed-unused files while keeping uncertain candidates. Rechecked imports,
+asset references and unchanged/tracked status before deleting exactly these 12 files:
+
+```text
+components/ui/Modal.tsx
+components/ui/Section.tsx
+components/ui/badge.tsx
+components/ui/card.tsx
+components/ui/separator.tsx
+lib/tokenBalance.ts
+lib/tokenBalance.test.ts
+public/file.svg
+public/globe.svg
+public/next.svg
+public/vercel.svg
+public/window.svg
+```
+
+Section only imported the otherwise-unused card primitives; the other removed components had no
+runtime importers. resolveTokenBalanceState was used only by its own three tests. The SVGs had no
+project references. Keep public/.gitkeep so Docker COPY and standalone preparation work in a fresh
+checkout even with no public assets. No package, route, provider, infrastructure or persisted record
+was removed. The deleted files can be recovered from Git (pre-cleanup HEAD: 1384e93).
+
+Keep AssetCard, MultiChainBalances and useMultiChainBalance with its tests for the forthcoming
+Portfolio design review. Keep the B/C groups below and shared code until Security/auth decisions.
+The audit below is the original 2026-11-21 inventory, not a fresh list of files still present.
+
+Post-cleanup checks: 516 unit/component tests passed; 2 real-service integration cases skipped.
+TypeScript, ESLint, Webpack production build and 4 Chromium E2E passed. The only removed tests are
+the three for the retired balance helper. The static graph now has 34 unreachable source candidates
+and 24 paired tests, intentionally preserved for the new roadmap. Existing Viem/Ox build warning
+remains. No real wallet transaction, commit or push was performed in this cleanup batch.
+
 ## Wallet scope closed (2026-11-21)
 
 - User approved committing the receive flow and closing wallet feature development. The scope below
@@ -11,6 +73,177 @@
 - Real-phone QR scanning, complete real-wallet receiving/sending and replacement/cancellation still
   need acceptance evidence. Do not describe this checkpoint as production/mainnet certification.
 - No automatic push, release, new business module, SIWE/cloud restoration, or advanced wallet expansion.
+
+## UI closure corrections (2026-11-21)
+
+- TransferAssetSelect derives the displayed asset from a restored operation while one exists;
+  it does not overwrite the separate draft selection. Restored USDC no longer displays disabled ETH.
+- Only the wallet dialog caller adds a viewport height limit, internal scrolling and overscroll
+  containment. The common dialog component and the already-correct receive dialog are unchanged.
+- Overview adds an explicit refresh action using the two existing Query refetch functions. It is
+  disabled while either query is fetching; individual errors/retry remain visible. No polling or store.
+- Verification: 519 unit/component tests passed; 2 real-service integration cases skipped. TypeScript,
+  ESLint, Webpack production build and all 4 Chromium E2E passed. E2E covers changed RPC balances,
+  the multi-wallet list at 844x390, and USDC identity after reload. Screenshots inspected; no real sends.
+
+## Cleanup audit (2026-11-21 snapshot; partially executed 2026-11-22)
+
+Scope: current Wallet-connected DApp. Reviewed 216 JS/TS source/test/config files using the installed
+TypeScript resolver: imports/re-exports and literal import()/require(), including aliases. All 19 Next
+page/layout/route entries, root configuration/instrumentation and non-test scripts were treated as roots.
+There were no nonliteral dynamic module imports in this set. Manually checked HTTP calls, public asset
+references, CSS imports, peer dependencies, CI, Docker and SQL migration use. This is a static candidate
+inventory, not proof that archived business behavior can be discarded without the user's decision.
+
+### A. First cleanup candidate: old UI/balance helpers and default assets
+
+9 source files and 2 associated tests; they form isolated trees or have only test references.
+
+```text
+components/ui/AssetCard.tsx
+components/ui/Modal.tsx
+components/ui/Section.tsx
+components/ui/badge.tsx
+components/ui/card.tsx
+components/ui/separator.tsx
+components/wallet/MultiChainBalances.tsx
+lib/hooks/useMultiChainBalance.ts
+lib/tokenBalance.ts
+lib/hooks/useMultiChainBalance.test.tsx
+lib/tokenBalance.test.ts
+```
+
+5 default public SVGs have no references in application/configuration/scripts or repository docs:
+
+```text
+public/file.svg
+public/globe.svg
+public/next.svg
+public/vercel.svg
+public/window.svg
+```
+
+Current balances use PortfolioBalances, not MultiChainBalances; inputs/preflight perform their own
+integer checks, not tokenBalance.ts. Section only consumes the otherwise-unused card primitives.
+
+### B. Deferred frontend candidate: approvals, Permit2 and risk inspectors
+
+22 source files, approximately 2,900 lines including their boundary helpers; none is reachable from
+current production roots. Internal cross-references mean they should be removed as a verified group,
+not by deleting one file and leaving its importers broken. Keep TransactionExplorerLink.tsx, which is
+still imported by the current TransferStatus; never delete the whole components/token directory.
+
+```text
+components/token/ApprovalInventory.tsx
+components/token/ApprovalRiskDemo.tsx
+components/token/CalldataInspector.tsx
+components/token/Permit2ApprovalInventory.tsx
+components/token/TypedDataInspector.tsx
+lib/approvalInventory.ts
+lib/approvalRegistry.ts
+lib/approvalRevoke.ts
+lib/calldataAnalysis.ts
+lib/constants.ts
+lib/errors.ts
+lib/hooks/useWriteChainGuard.ts
+lib/pendingApprovalRevokeStorage.ts
+lib/pendingPermit2LockdownStorage.ts
+lib/pendingTransactionStorage.ts
+lib/permit2.ts
+lib/permit2Inventory.ts
+lib/permit2Lockdown.ts
+lib/permit2Registry.ts
+lib/riskDecisionStorage.ts
+lib/transactionState.ts
+lib/typedDataAnalysis.ts
+```
+
+Associated tests (20):
+
+```text
+components/token/ApprovalInventory.test.tsx
+components/token/ApprovalRiskDemo.test.tsx
+components/token/CalldataInspector.test.tsx
+components/token/Permit2ApprovalInventory.test.tsx
+components/token/TypedDataInspector.test.tsx
+lib/approvalInventory.test.ts
+lib/approvalRegistry.test.ts
+lib/approvalRevoke.test.ts
+lib/calldataAnalysis.test.ts
+lib/errors.test.ts
+lib/hooks/useWriteChainGuard.test.tsx
+lib/pendingApprovalRevokeStorage.test.ts
+lib/pendingPermit2LockdownStorage.test.ts
+lib/pendingTransactionStorage.test.ts
+lib/permit2Inventory.test.ts
+lib/permit2Lockdown.test.ts
+lib/permit2Registry.test.ts
+lib/riskDecisionStorage.test.ts
+lib/transactionState.test.ts
+lib/typedDataAnalysis.test.ts
+```
+
+These old pending-transaction helpers are not the current transferOperationStorage/transferReceipt
+implementation; do not confuse their similar names. The latter remain required, including v1 record
+compatibility and the historical storage/Web Lock key protecting old tabs.
+
+### C. Deferred frontend candidate: SIWE and cloud Watchlist UI
+
+9 source files and 3 associated tests, not mounted by current pages:
+
+```text
+components/auth/SignInWithEthereum.tsx
+components/watchlist/WatchlistPanel.tsx
+lib/auth/walletSession.ts
+lib/hooks/useDeleteAccount.ts
+lib/hooks/useLogout.ts
+lib/hooks/useSession.ts
+lib/hooks/useSiwe.ts
+lib/hooks/useWalletSession.ts
+lib/hooks/useWatchlist.ts
+components/auth/SignInWithEthereum.test.tsx
+lib/auth/walletSession.test.ts
+lib/hooks/useDeleteAccount.test.tsx
+```
+
+The frontend can be retired separately, but auth/watchlist/account/risk-copilot API route files are
+still Next entry points. Removing their UI does not disable these endpoints or remove their server
+dependencies. Backend retirement is a separate decision affecting auth/session, Postgres/Redis,
+readiness/release checks, operational scripts, CI services and migrations; do not delete these folders
+under an "unused frontend" change. request.http is a manual auth request example, not a runtime module.
+
+### D. Partial/shared code to simplify only after retiring its consumers
+
+- lib/assetRegistry.ts must remain for USDC identity/decimals. listSupportedErc20Assets,
+  highApprovalThreshold and eip2612Domain are consumed by deferred approval/typed-data modules;
+  remove those portions only with their consumers and adjust their tests.
+- lib/chains.ts and lib/viemClient.ts remain current dependencies. isWriteChain/ChainBalanceConfig
+  only serve the old guard/balance helpers; ACTIVE_CHAINS still serves the Explorer URL builder.
+  mainnetClient is also used by the live SIWE backend. Do not delete these files wholesale. The old
+  comment about switching one line to production is no longer an accurate description of write guards.
+- lib/riskCheck.ts still serves the live risk-copilot API parser/formatter. assessPermissionRisk and
+  assessRisk are candidates only after retiring the old frontend; keep the API boundary logic/tests.
+- No package was classified as removable merely because no direct TS import was found.
+  @walletconnect/ethereum-provider is imported dynamically by Wagmi's configured WalletConnect
+  connector; @opentelemetry/api-logs/instrumentation/sdk-logs are @vercel/otel peer dependencies.
+  react-dom is framework runtime and tw-animate-css is imported from globals.css. Keep all for now.
+
+### Keep / not part of business cleanup
+
+- Current portfolio, wallet connection, legal/support pages, shared providers and transfer tests.
+- Health endpoints, instrumentation, security headers, RPC fallback, CI/security/release workflows,
+  ops rules, Docker/Compose, operational scripts and migrations: actual references remain.
+- Learning/product/design docs and screenshots: some describe history but are recovery/learning
+  evidence. docs/design/portfolio-activity.png is linked from the design document, not an orphan asset.
+- User-owned AGENTS.md, .agents, .codex, skills-lock.json and the two untracked product documents.
+- .git, local environment files and persisted wallet transaction records are never cleanup targets.
+  node_modules/.next/test-results/playwright-report are generated dependencies/artifacts, not dead
+  business source; do not clear .next underneath a running development server.
+
+Next step: reevaluate preserved candidates during Portfolio/Security design; do not automatically
+continue deleting A/B/C under the obsolete wallet-only scope. Retire backend only if explicitly chosen.
+Run type/lint/test/build/E2E after coherent deletions. Preserve Git history instead of copying an archive
+tree into app/components/lib, where it would keep adding TypeScript/test maintenance cost.
 
 ## Product and collaboration boundary
 
