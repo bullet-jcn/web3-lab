@@ -15,7 +15,6 @@ function deployedEnvironment(overrides: Record<string, string | undefined> = {})
     AUTH_COOKIE_SECRET: strongSecret,
     BACKEND_STORAGE_MODE: 'postgres',
     NEXT_PUBLIC_ALCHEMY_API_KEY: 'alchemy-public-identifier',
-    NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID: 'walletconnect-public-identifier',
     NEXT_PUBLIC_OPERATOR_NAME: 'Sentinel Labs',
     NEXT_PUBLIC_SUPPORT_EMAIL: 'support@example.com',
     NEXT_PUBLIC_ETHEREUM_SEPOLIA_RPC_FALLBACK_URL: 'https://rpc-1.example.com/key',

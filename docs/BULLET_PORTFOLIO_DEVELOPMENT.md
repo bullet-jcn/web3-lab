@@ -33,7 +33,7 @@ Swap、K 线与实时行情留给同一项目的后续版本。独立授权管�
 | 版本标记 | `checkpoint/wallet-workbench` 指向 `d2119f6`；package.json 为 0.1.0 | 原型恢复点，不是正式发布 Tag |
 | 默认入口 | `/` 重定向 `/portfolio` | 移除旧工作台挂载与跳转 |
 | 当前产品路由 | `/portfolio`、`/portfolio/send`、`/portfolio/activity` | ETH 与登记 USDC 共用发送和追踪流程，历史独立读取 |
-| 最近本地验证 | 2026-12-15 干净安装后 487 项 Vitest、5 项 Chromium E2E、类型检查、ESLint 和 Webpack 构建通过 | 两项数据库与 Redis 集成测试跳过，浏览器使用受控钱包与 RPC |
+| 最近本地验证 | 2026-12-15 干净安装后 482 项 Vitest、5 项 Chromium E2E、类型检查、ESLint 和 Webpack 构建通过 | 两项数据库与 Redis 集成测试跳过，浏览器使用受控钱包与 RPC |
 | 发布检查 | 已有 CI 与发布门禁 | 交付时以候选版本的运行结果为准 |
 | 真实钱包证据 | 记录尚缺完整的 Sepolia 发送、回执与刷新恢复链路 | 钱包短验收补齐 |
 

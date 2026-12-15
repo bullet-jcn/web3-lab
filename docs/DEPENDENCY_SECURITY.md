@@ -26,27 +26,22 @@ The current allowlist is exact-version only:
 
 | Package | Reviewed behavior |
 | --- | --- |
-| `@reown/appkit@1.8.19` | reads installed Reown package versions and prints mismatch guidance |
 | `fsevents@2.3.3` | prepares the optional macOS filesystem watcher native module |
 | `unrs-resolver@1.12.2` | verifies/prepares the platform-specific resolver binary; may fetch its exact optional package if missing |
 
 Any version change must be reviewed before changing this list. Do not use `npm approve-scripts --all` as a
 shortcut. Prefer denying scripts that are not required for build, test or runtime behavior.
 
-## Temporary dependency overrides
+## v1 dependency boundary
 
-Three transitive versions are constrained in `package.json#overrides`:
-
-- `@base-org/account@2.5.10` replaces the older version selected by Reown and satisfies the Wagmi connector's
-  supported range.
-- `@coinbase/cdp-sdk@1.52.0` stays below the release that added optional x402 peer imports which currently
-  break this application's production bundle when those unrelated payment modules are absent.
-- `axios@1.20.0` replaces the exact older version selected below Coinbase CDP SDK so the known advisory is not
-  retained.
-
-These are compatibility workarounds, not permanent ownership of upstream packages. For every WalletConnect,
-Wagmi, Reown or Coinbase upgrade, run the complete test/build suite and check whether the upstream tree has
-adopted safe versions. Remove an override as soon as the resolved tree remains safe without it.
+- Portfolio connects browser-injected wallets. Removing the unused WalletConnect connector removes the
+  Reown and Coinbase dependency paths that required Zod 3. Their install exception and dependency
+  overrides are retired. The receive QR still encodes the account address with `qrcode.react`.
+- The lockfile resolves Viem 2.58.13 with ws 8.23.1, Zod 4.6.7 and cross-spawn 7.1.2.
+  The expired Zod advisory exception was removed. The audit thresholds have not changed.
+- The dialog and dropdown need only three state variants from the shadcn CLI stylesheet.
+  Those variants now live in `app/globals.css`. Keep the component source and generator configuration.
+  Any future dependency update should recheck the resolved tree and the browser flows.
 
 ## Update workflow
 
@@ -65,8 +60,7 @@ date and compensating control in a reviewed exception; never lower the global th
 ## Secret incident response
 
 Gitleaks is a prevention and detection gate, not a secret manager. Real secrets belong in the deployment
-platform's encrypted secret store and must not use `NEXT_PUBLIC_*` names. WalletConnect project IDs are public
-client identifiers, but are still environment-specific configuration.
+platform's encrypted secret store and must not use `NEXT_PUBLIC_*` names.
 
 If a secret is detected:
 

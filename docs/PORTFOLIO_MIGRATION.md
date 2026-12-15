@@ -9,9 +9,9 @@ permission checks and the existing auth/account backend remain. No persisted rec
 `d669bf2` reuses the multi-chain balance hook and retires the two obsolete balance views.
 `8423345` adds independent transfer history, receipt lookups and narrow-screen coverage.
 
-Local evidence from a fresh install: TypeScript, ESLint, 487 passing Vitest cases, Webpack build,
+Local evidence from a fresh install: TypeScript, ESLint, 482 passing Vitest cases, Webpack build,
 5 Chromium tests. Two service tests skipped without PostgreSQL and Redis. The test count changed
-with the removed demo suites. The local Turbopack CSS worker could not bind its port. The Webpack
+with the removed demo suites and WalletConnect configuration tests. The v1 interface retains injected wallets and address QR codes. The local Turbopack CSS worker could not bind its port. The Webpack
 build retains the viem/ox dynamic import warning. Public read-only probes returned ETH history on
 both test networks and USDC on Ethereum Sepolia. No wallet was signed or funded during this review.
 The older inventories below are historical snapshots.

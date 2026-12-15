@@ -1,14 +1,4 @@
 {
   "version": 1,
-  "exceptions": [
-    {
-      "source": 1243066,
-      "advisory": "GHSA-mrhx-c7xc-m3w5",
-      "package": "zod",
-      "severity": "high",
-      "expiresOn": "2026-12-04",
-      "owner": "web3-lab maintainers",
-      "reason": "WalletConnect/Reown and Coinbase dependencies still require Zod 3. Forcing Zod 4 breaks their supported API, while npm's suggested WalletConnect downgrade violates Wagmi's connector peer range. Review upstream releases before this exception expires."
-    }
-  ]
+  "exceptions": []
 }

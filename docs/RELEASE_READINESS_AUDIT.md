@@ -1,4 +1,7 @@
-# Release Readiness Audit
+# Release Readiness Audit · historical prototype
+
+For the current v1 candidate, see [Portfolio review evidence](PORTFOLIO_MIGRATION.md) and
+[dependency policy](DEPENDENCY_SECURITY.md). The prototype entries below are historical.
 
 This document separates repository evidence from evidence that only a real wallet or deployment
 environment can produce. A checked repository capability is not a claim that the corresponding cloud

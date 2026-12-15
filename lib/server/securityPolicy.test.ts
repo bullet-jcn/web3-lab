@@ -50,7 +50,6 @@ describe("repository security policy", () => {
       "node scripts/audit-dependencies.mjs --audit-level=high",
     );
     expect(Object.keys(packageJson.allowScripts).sort()).toEqual([
-      "@reown/appkit@1.8.19",
       "fsevents@2.3.3",
       "unrs-resolver@1.12.2",
     ]);

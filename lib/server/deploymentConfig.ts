@@ -185,10 +185,6 @@ export function assertReleasePreflight(
   }
 
   requirePublicIdentifier('NEXT_PUBLIC_ALCHEMY_API_KEY', env.NEXT_PUBLIC_ALCHEMY_API_KEY)
-  requirePublicIdentifier(
-    'NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID',
-    env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID,
-  )
   requirePublicContact(env)
 
   let independentRpcFallbacks = 0

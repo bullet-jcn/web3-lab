@@ -1,6 +1,6 @@
 # Deployment environments and rollback
 
-This document defines the provider-neutral release contract for Web3 Sentinel. It does not claim
+This document defines the provider-neutral release contract for Bullet Portfolio. It does not claim
 that a cloud environment exists merely because the repository can build an image. A real release
 needs a protected environment, an immutable artifact, successful probes, smoke evidence, alert
 delivery evidence, and an operator record.
@@ -13,8 +13,8 @@ delivery evidence, and an operator record.
 | Staging | Rehearse the production topology and rollback | Dedicated PostgreSQL, Redis, RPC quotas and wallet test accounts | Gate, migration rehearsal, readiness, smoke and rollback drill |
 | Production | Serve users | Production-only secret-manager values and managed data services | Protected approval, immutable release, canary/readiness evidence |
 
-No environment shares `AUTH_COOKIE_SECRET`, database, Redis namespace, RPC quota credential, OTLP
-credential or WalletConnect allowlist. `NODE_ENV` is `production` in all three deployed environments;
+No environment shares `AUTH_COOKIE_SECRET`, database, Redis namespace, RPC quota or OTLP
+credential. `NODE_ENV` is `production` in all three deployed environments;
 `DEPLOYMENT_ENVIRONMENT` is the operational identity used by health evidence and logs.
 
 The following values are mandatory for every deployed release:
@@ -26,7 +26,7 @@ The following values are mandatory for every deployed release:
 - `BACKEND_STORAGE_MODE=postgres` for a normal release.
 - `NEXT_PUBLIC_OPERATOR_NAME` and `NEXT_PUBLIC_SUPPORT_EMAIL` for accountable public contact.
 - a base64 `AUTH_COOKIE_SECRET` containing at least 32 random bytes.
-- PostgreSQL, Redis, Alchemy, WalletConnect and observability configuration.
+- PostgreSQL, Redis, Alchemy and observability configuration.
 - staging and production independent fallback RPC URLs for every supported chain.
 
 `NEXT_PUBLIC_*` values are compiled into the browser bundle by Next.js. They are public identifiers,

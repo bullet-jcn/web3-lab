@@ -42,7 +42,7 @@ export function PortfolioWalletEntry() {
           <DialogTitle>{ready ? '当前钱包' : '连接钱包'}</DialogTitle>
           <DialogDescription>连接用于访问所选账户。签名和转账仍需在钱包中另行确认。</DialogDescription>
         </DialogHeader>
-        <WalletConnectPanel compact />
+        <WalletConnectPanel />
       </DialogContent>
     </Dialog>
   )

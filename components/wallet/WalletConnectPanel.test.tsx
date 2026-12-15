@@ -8,7 +8,7 @@ const ACCOUNT = '0x0000000000000000000000000000000000000001'
 const mocks = vi.hoisted(() => ({
   connectors: [
     { uid: 'injected-uid', id: 'injected', name: 'Injected', type: 'injected' },
-    { uid: 'walletconnect-uid', id: 'walletConnect', name: 'WalletConnect', type: 'walletConnect' },
+    { uid: 'metamask-uid', id: 'io.metamask', name: 'MetaMask', type: 'injected' },
   ],
   connection: {
     address: undefined as string | undefined,
@@ -68,7 +68,7 @@ describe('WalletConnectPanel', () => {
     setDisconnected()
     mocks.connectors.splice(0, mocks.connectors.length,
       { uid: 'injected-uid', id: 'injected', name: 'Injected', type: 'injected' },
-      { uid: 'walletconnect-uid', id: 'walletConnect', name: 'WalletConnect', type: 'walletConnect' },
+      { uid: 'metamask-uid', id: 'io.metamask', name: 'MetaMask', type: 'injected' },
     )
     mocks.connectAsync.mockReset().mockResolvedValue({ accounts: [ACCOUNT], chainId: sepolia.id })
     mocks.disconnect.mockReset()
@@ -81,41 +81,36 @@ describe('WalletConnectPanel', () => {
   it('requires the user to select a concrete connector', async () => {
     render(<WalletConnectPanel />)
 
-    fireEvent.click(screen.getByRole('button', { name: '选择钱包' }))
     expect(screen.getByRole('region', { name: '钱包选择' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '连接 浏览器扩展钱包' })).toBeEnabled()
-    fireEvent.click(screen.getByRole('button', { name: '连接 WalletConnect' }))
+    fireEvent.click(screen.getByRole('button', { name: '连接 MetaMask' }))
 
     await waitFor(() => expect(mocks.connectAsync).toHaveBeenCalledWith({
-      connector: expect.objectContaining({ uid: 'walletconnect-uid', type: 'walletConnect' }),
+      connector: expect.objectContaining({ uid: 'metamask-uid', type: 'injected' }),
     }))
     expect(screen.queryByText('连接成功')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '选择钱包' })).toBeInTheDocument()
   })
 
-  it('shows WalletConnect as unavailable when no configured connector exists', () => {
-    mocks.connectors.splice(1)
+  it('guides users when no wallet is detected', () => {
+    mocks.connectors.splice(0)
     render(<WalletConnectPanel />)
-
-    fireEvent.click(screen.getByRole('button', { name: '选择钱包' }))
-    expect(screen.getByRole('button', { name: 'WalletConnect（未配置）' })).toBeDisabled()
-    expect(screen.getByText(/NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID/)).toBeInTheDocument()
+    expect(screen.getByText(/未检测到浏览器钱包/)).toBeInTheDocument()
+    expect(mocks.connectAsync).not.toHaveBeenCalled()
   })
 
-  it('reuses injected connection directly in the compact entry without extra methods or setup details', async () => {
-    render(<WalletConnectPanel compact />)
-    expect(screen.queryByRole('button', { name: '选择钱包' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /WalletConnect/ })).not.toBeInTheDocument()
-    expect(screen.queryByText(/NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID/)).not.toBeInTheDocument()
+  it('prevents another connection attempt while the wallet prompt is open', () => {
+    mocks.connectAsync.mockReturnValue(new Promise(() => {}))
+    render(<WalletConnectPanel />)
     fireEvent.click(screen.getByRole('button', { name: '连接 浏览器扩展钱包' }))
-    await waitFor(() => expect(mocks.connectAsync).toHaveBeenCalledWith({ connector: expect.objectContaining({ uid: 'injected-uid' }) }))
+    expect(screen.getByRole('button', { name: '连接 浏览器扩展钱包' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '连接 MetaMask' })).toBeDisabled()
+    expect(mocks.connectAsync).toHaveBeenCalledTimes(1)
   })
 
   it('shows a distinct user-rejection state without claiming connection', async () => {
     mocks.connectAsync.mockRejectedValue(new Error('User rejected the request'))
     render(<WalletConnectPanel />)
-    fireEvent.click(screen.getByRole('button', { name: '选择钱包' }))
-    fireEvent.click(screen.getByRole('button', { name: '连接 WalletConnect' }))
+    fireEvent.click(screen.getByRole('button', { name: '连接 MetaMask' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('你取消了钱包连接')
     expect(screen.queryByText(/已连接/)).not.toBeInTheDocument()
@@ -125,7 +120,7 @@ describe('WalletConnectPanel', () => {
     setConnected()
     render(<WalletConnectPanel />)
 
-    expect(screen.getByText(`已连接：WalletConnect · Sepolia (${sepolia.id})`)).toBeInTheDocument()
+    expect(screen.getByText(`已连接：MetaMask · Sepolia (${sepolia.id})`)).toBeInTheDocument()
     expect(screen.getByTitle(ACCOUNT)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '当前：Sepolia' })).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: '断开连接' }))
@@ -137,17 +132,18 @@ describe('WalletConnectPanel', () => {
     render(<WalletConnectPanel />)
 
     expect(screen.getByText('正在恢复钱包连接，不会在恢复完成前启用写操作…')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '选择钱包' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: '钱包选择' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '断开连接' })).not.toBeInTheDocument()
   })
 
   it('requests the selected chain and does not expose raw switch errors', () => {
     setConnected(mocks.connectors[0])
+    Object.assign(mocks.connection, { chain: mainnet, chainId: mainnet.id })
     mocks.switchChainError = new Error('private provider endpoint details')
     render(<WalletConnectPanel />)
 
-    fireEvent.click(screen.getByRole('button', { name: '切换到 Ethereum' }))
-    expect(mocks.switchChain).toHaveBeenCalledWith({ chainId: mainnet.id })
+    fireEvent.click(screen.getByRole('button', { name: '切换到 Sepolia' }))
+    expect(mocks.switchChain).toHaveBeenCalledWith({ chainId: sepolia.id })
     expect(screen.getByRole('alert')).toHaveTextContent('切换网络失败，请在钱包中确认目标网络后重试')
     expect(screen.queryByText(/private provider endpoint details/)).not.toBeInTheDocument()
   })

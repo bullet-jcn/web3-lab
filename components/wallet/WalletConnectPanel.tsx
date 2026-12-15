@@ -2,29 +2,17 @@
 
 import { useState } from 'react'
 import { useConnect, useConnection, useConnectors, useDisconnect, useSwitchChain } from 'wagmi'
-import { mainnet, sepolia } from 'viem/chains'
+import { sepolia } from 'viem/chains'
 import { Button } from '@/components/ui/button'
 import { truncateAddress } from '@/lib/format'
 import { getWalletConnectionErrorMessage } from '@/lib/walletConnection'
 
-interface WalletConnectorSummary {
-  id: string
-  name: string
-  type: string
-}
-
-function connectorLabel(connector: WalletConnectorSummary): string {
-  if (connector.type === 'walletConnect') return 'WalletConnect'
+function connectorLabel(connector: { name: string }): string {
   if (connector.name === 'Injected') return '浏览器扩展钱包'
   return connector.name
 }
 
-function connectorDescription(connector: WalletConnectorSummary): string {
-  if (connector.type === 'walletConnect') return '扫描二维码或跳转到兼容的移动钱包。'
-  return '使用浏览器中已安装或已注入的钱包。'
-}
-
-export function WalletConnectPanel({ compact = false }: { compact?: boolean }) {
+export function WalletConnectPanel() {
   const {
     address,
     chain,
@@ -38,11 +26,8 @@ export function WalletConnectPanel({ compact = false }: { compact?: boolean }) {
   const connectors = useConnectors()
   const { mutate: disconnect, isPending: isDisconnecting, error: disconnectError } = useDisconnect()
   const { mutate: switchChain, error: switchChainError, isPending: isSwitchingChain } = useSwitchChain()
-  const [showWalletSelector, setShowWalletSelector] = useState(false)
   const [connectingConnectorUid, setConnectingConnectorUid] = useState<string | null>(null)
   const [connectionError, setConnectionError] = useState<string | null>(null)
-  const hasWalletConnect = connectors.some((connector) => connector.type === 'walletConnect')
-  const visibleConnectors = compact ? connectors.filter((connector) => connector.type === 'injected') : connectors
   const isConnectionBusy = isConnecting || isReconnecting || connectingConnectorUid !== null
 
   async function connectConnector(connector: (typeof connectors)[number]) {
@@ -51,7 +36,6 @@ export function WalletConnectPanel({ compact = false }: { compact?: boolean }) {
     setConnectionError(null)
     try {
       await connectAsync({ connector })
-      setShowWalletSelector(false)
     } catch (error) {
       setConnectionError(getWalletConnectionErrorMessage(error))
     } finally {
@@ -61,7 +45,6 @@ export function WalletConnectPanel({ compact = false }: { compact?: boolean }) {
 
   function handleDisconnect() {
     setConnectionError(null)
-    setShowWalletSelector(false)
     disconnect()
   }
 
@@ -85,33 +68,19 @@ export function WalletConnectPanel({ compact = false }: { compact?: boolean }) {
           </div>
         ) : isConnecting ? (
           <Button disabled>连接中…</Button>
-        ) : !compact ? (
-          <Button
-            type="button"
-            aria-expanded={showWalletSelector}
-            aria-controls="wallet-selector"
-            onClick={() => {
-              setConnectionError(null)
-              setShowWalletSelector((current) => !current)
-            }}
-          >选择钱包</Button>
         ) : null}
       </div>
 
-      {!isConnected && !isReconnecting && (compact || showWalletSelector) && (
+      {!isConnected && !isReconnecting && (
         <div id="wallet-selector" className="space-y-2 rounded-md border border-border p-3" role="region" aria-label="钱包选择">
-          {!compact && <div>
-            <p className="text-sm font-medium">选择连接方式</p>
-            <p className="text-xs text-muted-foreground">连接只授权读取账户；每笔交易仍需在钱包中单独确认。</p>
-          </div>}
-          {visibleConnectors.map((connector) => {
+          {connectors.map((connector) => {
             const isThisConnectorConnecting = connectingConnectorUid === connector.uid
             const label = connectorLabel(connector)
             return (
               <div key={connector.uid} className="flex items-center justify-between gap-3 rounded-md bg-muted/50 p-2">
                 <div>
                   <p className="text-sm font-medium">{label}</p>
-                  <p className="text-xs text-muted-foreground">{connectorDescription(connector)}</p>
+                  <p className="text-xs text-muted-foreground">使用浏览器中已安装或已注入的钱包。</p>
                 </div>
                 <Button
                   type="button"
@@ -123,15 +92,7 @@ export function WalletConnectPanel({ compact = false }: { compact?: boolean }) {
               </div>
             )
           })}
-          {!compact && !hasWalletConnect && (
-            <div className="space-y-1 rounded-md bg-muted/50 p-2">
-              <Button type="button" variant="outline" disabled>WalletConnect（未配置）</Button>
-              <p className="text-xs text-muted-foreground">
-                配置 NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID 并重新构建后启用。
-              </p>
-            </div>
-          )}
-          {visibleConnectors.length === 0 && <p className="text-sm text-destructive">未检测到浏览器钱包，请安装或打开钱包后重试。</p>}
+          {connectors.length === 0 && <p className="text-sm text-destructive">未检测到浏览器钱包，请安装或打开钱包后重试。</p>}
         </div>
       )}
 
@@ -142,12 +103,6 @@ export function WalletConnectPanel({ compact = false }: { compact?: boolean }) {
         <div className="space-y-2 border-t border-gray-200 pt-3 dark:border-neutral-800">
           <p className="text-xs text-muted-foreground">切换网络会请求当前钱包确认，不会自动发起交易。</p>
           <div className="flex flex-wrap gap-2">
-            <Button
-              variant="ghost"
-              hidden={compact}
-              onClick={() => switchChain({ chainId: mainnet.id })}
-              disabled={isSwitchingChain || chainId === mainnet.id}
-            >{isSwitchingChain ? '切换中…' : chainId === mainnet.id ? '当前：Ethereum' : '切换到 Ethereum'}</Button>
             <Button
               variant="ghost"
               onClick={() => switchChain({ chainId: sepolia.id })}
