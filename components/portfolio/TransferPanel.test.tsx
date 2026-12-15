@@ -77,6 +77,18 @@ describe('TransferPanel preparation', () => {
     mocks.estimateContractGas.mockResolvedValue(BigInt(50000))
   })
 
+  it.each(['native', 'erc20'] as const)('shows the restored %s operation asset instead of the default draft', async kind => {
+    window.localStorage.setItem('bullet:eth-operation:v1', JSON.stringify({
+      version: 2, id: 'restored-review-asset', account: ALICE, chainId: 11155111, recipient: RECIPIENT,
+      amount: kind === 'native' ? '100000000000000000' : '1250000', createdAt: Date.now(), kind, stage: 'awaiting-wallet',
+      ...(kind === 'erc20' ? { assetId: 'usdc', tokenAddress: SEPOLIA_USDC_ASSET.address, decimals: 6 } : {}),
+    }))
+    await render(<TransferPanel />)
+    expect(screen.getByRole('combobox', { name: '发送资产' })).toHaveValue(kind === 'native' ? 'eth' : 'usdc')
+    expect(screen.getByRole('combobox', { name: '发送资产' })).toBeDisabled()
+    expect(screen.queryByRole('form')).not.toBeInTheDocument()
+  })
+
   it.each(['disconnected', 'connecting', 'reconnecting'])('blocks preparation during %s even with a cached address', async status => {
     mocks.connection.status = status
     await render(<TransferPanel />)

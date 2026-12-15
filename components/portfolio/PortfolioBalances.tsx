@@ -48,10 +48,15 @@ export function PortfolioBalances() {
     { symbol: SEPOLIA_USDC_ASSET.symbol, name: SEPOLIA_USDC_ASSET.name, mark: '$', decimals: SEPOLIA_USDC_ASSET.decimals, value: usdc.data, query: usdc },
   ]
   const empty = !native.isError && !usdc.isError && native.data?.value === BigInt(0) && usdc.data === BigInt(0)
+  const refreshing = native.isFetching || usdc.isFetching
 
   return (
     <div>
-      <div className="mb-4 flex justify-end">
+      <div className="mb-4 flex flex-wrap justify-end gap-2">
+        <Button variant="outline" className="min-h-11 px-4" aria-label="刷新资产余额" disabled={refreshing} onClick={() => {
+          void native.refetch()
+          void usdc.refetch()
+        }}>{refreshing ? '更新中…' : '刷新余额'}</Button>
         {connection.address && <ReceiveDialog address={connection.address} />}
       </div>
       <ul aria-label="Sepolia 资产余额" className="divide-y overflow-hidden rounded-2xl border bg-card">

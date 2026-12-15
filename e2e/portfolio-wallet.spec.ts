@@ -22,6 +22,7 @@ test('connects, isolates account and chain data, restores after refresh, and nev
   const authRequests: string[] = []
   let failRpc = false
   let receiptReady = false
+  let incomingBalance = false
   let blockNumber = 16
   const tokenCalls: Array<{ to: string; from?: string; data: Hex }> = []
   let tokenMode = false
@@ -94,7 +95,7 @@ test('connects, isolates account and chain data, restores after refresh, and nev
     const reply = (call: { id: number; method: string; params: unknown[] }) => {
       if (failRpc) return { jsonrpc: '2.0', id: call.id, error: { code: -32000, message: 'Fixture RPC unavailable' } }
       let result: unknown
-      if (call.method === 'eth_getBalance') result = call.params[0] === ALICE ? `0x${BigInt('2000000000000000000').toString(16)}` : '0x0'
+      if (call.method === 'eth_getBalance') result = call.params[0] === ALICE ? `0x${BigInt(incomingBalance ? '3000000000000000000' : '2000000000000000000').toString(16)}` : '0x0'
       else if (call.method === 'eth_call') {
         const transaction = call.params[0] as { to: string; from?: string; data: Hex }
         const data = transaction.data
@@ -109,7 +110,7 @@ test('connects, isolates account and chain data, restores after refresh, and nev
           if (data.startsWith('0xa9059cbb')) return encodeAbiParameters([{ type: 'bool' }], [true])
           if (!data.startsWith('0x4d2301cc') && !data.startsWith('0x70a08231')) throw new Error('Unexpected fixture contract read')
           const alice = data.slice(-40).toLowerCase() === ALICE.slice(2)
-          const value = data.startsWith('0x4d2301cc') ? alice ? BigInt('2000000000000000000') : BigInt(0) : alice ? BigInt(12500000) : BigInt(25000000)
+          const value = data.startsWith('0x4d2301cc') ? alice ? BigInt(incomingBalance ? '3000000000000000000' : '2000000000000000000') : BigInt(0) : alice ? BigInt(incomingBalance ? 13500000 : 12500000) : BigInt(25000000)
           return encodeAbiParameters([{ type: 'uint256' }], [value])
         }
         result = read(data)
@@ -132,6 +133,22 @@ test('connects, isolates account and chain data, restores after refresh, and nev
   await page.goto('/')
   await expect(page).toHaveURL(/\/portfolio$/)
   await expect(page.getByRole('link', { name: /工作台|交易记录/ })).toHaveCount(0)
+  // 多钱包在矮屏下必须留在视口内，并能滚动访问完整列表。
+  await page.evaluate(() => {
+    for (let index = 3; index <= 6; index++) window.dispatchEvent(new CustomEvent('eip6963:announceProvider', { detail: {
+      info: { uuid: `350670db-19fa-4704-a166-e52e178b59d${index}`, name: `Extra Wallet ${index}`, icon: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jFqkAAAAASUVORK5CYII=', rdns: `dev.bullet.extra${index}` },
+      provider: (window as unknown as { ethereum: unknown }).ethereum,
+    } }))
+  })
+  await page.setViewportSize({ width: 844, height: 390 })
+  await page.getByRole('button', { name: '连接钱包', exact: true }).click()
+  const walletChoice = page.getByRole('dialog', { name: '连接钱包', exact: true })
+  await expect(walletChoice.getByRole('button', { name: '连接 Extra Wallet 6', exact: true })).toHaveCount(1)
+  await expect.poll(() => walletChoice.evaluate(element => { const rect = element.getBoundingClientRect(); return rect.top >= 15 && rect.bottom <= innerHeight - 15 && element.scrollHeight > element.clientHeight })).toBe(true)
+  await expect(walletChoice.getByRole('button', { name: 'Close', exact: true })).toBeInViewport()
+  await page.screenshot({ path: test.info().outputPath('wallet-choice-landscape.png') })
+  await page.keyboard.press('Escape')
+  await page.setViewportSize({ width: 1280, height: 900 })
   await page.getByRole('button', { name: '连接钱包', exact: true }).click()
   await page.evaluate(() => { (window as unknown as FixtureWindow).__portfolioWallet.rejectConnection = true })
   await page.getByRole('button', { name: '连接 Portfolio Test Wallet', exact: true }).click()
@@ -143,6 +160,15 @@ test('connects, isolates account and chain data, restores after refresh, and nev
   await page.getByRole('button', { name: 'Close', exact: true }).click()
   await expect(page.locator('[data-slot="dialog-content"]')).toHaveCount(0)
   await expect(page.getByRole('button', { name: '管理钱包' })).toBeVisible()
+  await expect(page.getByTestId('eth-balance')).toHaveText('2')
+  await expect(page.getByTestId('usdc-balance')).toHaveText('12.5')
+  incomingBalance = true
+  await page.getByRole('button', { name: '刷新资产余额' }).click()
+  await expect(page.getByTestId('eth-balance')).toHaveText('3')
+  await expect(page.getByTestId('usdc-balance')).toHaveText('13.5')
+  incomingBalance = false
+  await expect(page.getByRole('button', { name: '刷新资产余额' })).toBeEnabled()
+  await page.getByRole('button', { name: '刷新资产余额' }).click()
   await expect(page.getByTestId('eth-balance')).toHaveText('2')
   await expect(page.getByTestId('usdc-balance')).toHaveText('12.5')
   await page.screenshot({ path: test.info().outputPath('overview-desktop.png'), fullPage: true })
@@ -375,6 +401,8 @@ test('connects, isolates account and chain data, restores after refresh, and nev
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('bullet:eth-operation:v1')!))).toMatchObject({ version: 2, kind: 'erc20', amount: '1250000', tokenAddress: SEPOLIA_USDC_ASSET.address })
   await page.reload()
   await expect(status).toContainText('等待链上确认')
+  await expect(page.getByRole('combobox', { name: '发送资产' })).toHaveValue('usdc')
+  await expect(page.getByRole('combobox', { name: '发送资产' })).toBeDisabled()
   await page.evaluate(() => { const wallet = (window as unknown as FixtureWindow).__portfolioWallet; wallet.setAccount('0x2222222222222222222222222222222222222222'); wallet.setChain('0x1') })
   receiptReady = true
   await expect(status).toContainText('链上执行成功')

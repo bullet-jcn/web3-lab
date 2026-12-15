@@ -21,9 +21,11 @@ type Preparation = { state: 'idle' | 'checking' } | { state: 'error'; message: s
 export function TransferAssetSelect() {
   const { asset, setAsset } = useTransferDraft()
   const submission = useTransferController()
+  // 恢复中的交易归原资产所有，不用刷新后默认的 ETH 草稿冒充它。
+  const selectedAsset = submission.operation ? submission.operation.kind === 'native' ? 'eth' : 'usdc' : asset
   return <div className="shrink-0">
     <label htmlFor="transfer-asset" className="sr-only">发送资产</label>
-    <select id="transfer-asset" className="h-11 rounded-lg border bg-background px-3 text-sm focus-visible:outline-2 focus-visible:outline-ring" value={asset} disabled={submission.restoreState !== 'ready' || submission.busy || !!submission.operation} onChange={event => setAsset(event.target.value === 'usdc' ? 'usdc' : 'eth')}>
+    <select id="transfer-asset" className="h-11 rounded-lg border bg-background px-3 text-sm focus-visible:outline-2 focus-visible:outline-ring" value={selectedAsset} disabled={submission.restoreState !== 'ready' || submission.busy || !!submission.operation} onChange={event => setAsset(event.target.value === 'usdc' ? 'usdc' : 'eth')}>
       <option value="eth">ETH</option><option value="usdc">USDC</option>
     </select>
   </div>

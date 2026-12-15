@@ -43,6 +43,7 @@ describe('PortfolioBalances', () => {
     render(<PortfolioBalances />)
     expect(screen.queryByRole('list')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '收款' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '刷新资产余额' })).not.toBeInTheDocument()
     expect(mocks.nativeOptions).toHaveBeenCalledWith(expect.objectContaining({ query: expect.objectContaining({ enabled: false }) }))
     expect(mocks.tokenOptions).toHaveBeenCalledWith(expect.objectContaining({ query: expect.objectContaining({ enabled: false }) }))
   })
@@ -54,6 +55,7 @@ describe('PortfolioBalances', () => {
     render(<PortfolioBalances />)
     expect(screen.queryByRole('list')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '收款' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '刷新资产余额' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '切换到 Sepolia' }))
     expect(mocks.switchChain).toHaveBeenCalledWith({ chainId: 11155111 })
     expect(screen.getByRole('alert')).not.toHaveTextContent('private RPC endpoint')
@@ -85,6 +87,20 @@ describe('PortfolioBalances', () => {
     mocks.connection.status = 'disconnected'
     rerender(<PortfolioBalances />)
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('refreshes both balances on request even when the previous read succeeded', () => {
+    render(<PortfolioBalances />)
+    fireEvent.click(screen.getByRole('button', { name: '刷新资产余额' }))
+    expect(mocks.native.refetch).toHaveBeenCalledTimes(1)
+    expect(mocks.token.refetch).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['native', 'token'] as const)('prevents repeated refresh while %s is fetching', (asset) => {
+    mocks[asset].isFetching = true
+    render(<PortfolioBalances />)
+    expect(screen.getByRole('button', { name: '刷新资产余额' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '刷新资产余额' })).toHaveTextContent('更新中…')
   })
 
   it('shows zero only after successful reads, and updates query identity on account changes', () => {

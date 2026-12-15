@@ -37,7 +37,7 @@ export function PortfolioWalletEntry() {
           {ready && <span className="mt-0.5 max-w-40 truncate text-[11px] text-muted-foreground">{connection.chain?.name ?? `Chain ${connection.chainId}`}</span>}
         </span>
       </DialogTrigger>
-      <DialogContent>
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain">
         <DialogHeader>
           <DialogTitle>{ready ? '当前钱包' : '连接钱包'}</DialogTitle>
           <DialogDescription>连接用于访问所选账户。签名和转账仍需在钱包中另行确认。</DialogDescription>
