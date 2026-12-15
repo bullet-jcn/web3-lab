@@ -8,7 +8,7 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 export function readPublicServiceConfig(
   env: Record<string, string | undefined> = process.env,
 ): PublicServiceConfig {
-  const operatorName = env.NEXT_PUBLIC_OPERATOR_NAME?.trim() || 'Web3 Sentinel'
+  const operatorName = env.NEXT_PUBLIC_OPERATOR_NAME?.trim() || 'Bullet Portfolio'
   if (operatorName.length > 100 || /[\u0000-\u001f\u007f]/u.test(operatorName)) {
     throw new Error('NEXT_PUBLIC_OPERATOR_NAME must be a bounded display name')
   }

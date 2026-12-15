@@ -28,7 +28,6 @@ describe('operational alert rules', () => {
       'rpc-provider-degraded',
       'http-server-error-rate',
       'http-p95-latency',
-      'risk-explanation-degraded',
     ]))
   })
 })

@@ -4,7 +4,7 @@ import { readPublicServiceConfig } from './publicServiceConfig'
 describe('public service configuration', () => {
   it('uses an honest local fallback without inventing a support address', () => {
     expect(readPublicServiceConfig({})).toEqual({
-      operatorName: 'Web3 Sentinel',
+      operatorName: 'Bullet Portfolio',
       supportEmail: null,
     })
   })

@@ -26,10 +26,8 @@ The current allowlist is exact-version only:
 
 | Package | Reviewed behavior |
 | --- | --- |
-| `@google/genai@2.12.0` | no-op preinstall |
 | `@reown/appkit@1.8.19` | reads installed Reown package versions and prints mismatch guidance |
 | `fsevents@2.3.3` | prepares the optional macOS filesystem watcher native module |
-| `protobufjs@7.6.5` | checks the consumer's version prefix and may print a compatibility warning |
 | `unrs-resolver@1.12.2` | verifies/prepares the platform-specific resolver binary; may fetch its exact optional package if missing |
 
 Any version change must be reviewed before changing this list. Do not use `npm approve-scripts --all` as a

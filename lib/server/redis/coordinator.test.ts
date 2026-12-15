@@ -73,7 +73,7 @@ describe('RedisCoordinator', () => {
     redis.evalResult = [4, 42]
     const coordinator = new RedisCoordinator(redis)
 
-    await expect(coordinator.checkRateLimit('risk-copilot', 'subject', 3, 60)).resolves.toEqual({
+    await expect(coordinator.checkRateLimit('auth-nonce', 'subject', 3, 60)).resolves.toEqual({
       allowed: false,
       limit: 3,
       remaining: 0,

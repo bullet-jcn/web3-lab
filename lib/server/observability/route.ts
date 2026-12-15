@@ -6,7 +6,7 @@ type RouteHandler<Arguments extends unknown[]> = (...args: Arguments) => Respons
 export interface ObservedRouteOptions {
   route: string
   method: string
-  dependency?: 'postgres' | 'redis' | 'rpc' | 'gemini'
+  dependency?: 'postgres' | 'redis' | 'rpc'
 }
 
 interface ObservedRouteDependencies {

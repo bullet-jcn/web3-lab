@@ -1,6 +1,4 @@
-import { isAddress, maxUint256, type Address } from 'viem'
-
-export const MAX_RISK_FINDINGS = 10
+import { maxUint256, type Address } from 'viem'
 
 export type RiskFinding =
   | { readonly severity: 'high'; readonly code: 'UNLIMITED_APPROVAL'; readonly detail: { readonly spender: Address } }
@@ -9,45 +7,6 @@ export type RiskFinding =
   | { readonly severity: 'high'; readonly code: 'ACCOUNT_MISMATCH'; readonly detail: { readonly owner: Address; readonly activeAccount: Address } }
   | { readonly severity: 'high'; readonly code: 'CHAIN_MISMATCH'; readonly detail: { readonly requestedChainId: number; readonly activeChainId: number } }
   | { readonly severity: 'medium'; readonly code: 'EXPIRED_DEADLINE'; readonly detail: { readonly deadline: string; readonly observedAt: string } }
-
-type RiskFindingsParseResult = { ok: true; findings: RiskFinding[] } | { ok: false; reason: string }
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === 'object' && !Array.isArray(value)
-}
-
-function hasOnlyKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {
-  const actualKeys = Object.keys(value)
-  return actualKeys.length === keys.length && actualKeys.every((key) => keys.includes(key))
-}
-
-function isDecimal(value: unknown): value is string {
-  return typeof value === 'string' && /^(?:0|[1-9][0-9]*)$/.test(value)
-}
-
-function parseFinding(value: unknown): RiskFinding | null {
-  if (!isRecord(value) || !hasOnlyKeys(value, ['severity', 'code', 'detail']) || !isRecord(value.detail)) return null
-  const detail = value.detail
-  if (value.severity === 'high' && value.code === 'UNLIMITED_APPROVAL' && hasOnlyKeys(detail, ['spender']) && typeof detail.spender === 'string' && isAddress(detail.spender)) return { severity: 'high', code: 'UNLIMITED_APPROVAL', detail: { spender: detail.spender } }
-  if (value.severity === 'medium' && value.code === 'UNRECOGNIZED_SPENDER' && hasOnlyKeys(detail, ['spender']) && typeof detail.spender === 'string' && isAddress(detail.spender)) return { severity: 'medium', code: 'UNRECOGNIZED_SPENDER', detail: { spender: detail.spender } }
-  if (value.severity === 'medium' && value.code === 'HIGH_APPROVAL' && hasOnlyKeys(detail, ['spender', 'token', 'amount', 'threshold', 'symbol']) && typeof detail.spender === 'string' && isAddress(detail.spender) && typeof detail.token === 'string' && isAddress(detail.token) && isDecimal(detail.amount) && isDecimal(detail.threshold) && typeof detail.symbol === 'string' && /^[A-Za-z0-9._-]{1,16}$/.test(detail.symbol)) return { severity: 'medium', code: 'HIGH_APPROVAL', detail: { spender: detail.spender, token: detail.token, amount: detail.amount, threshold: detail.threshold, symbol: detail.symbol } }
-  if (value.severity === 'high' && value.code === 'ACCOUNT_MISMATCH' && hasOnlyKeys(detail, ['owner', 'activeAccount']) && typeof detail.owner === 'string' && isAddress(detail.owner) && typeof detail.activeAccount === 'string' && isAddress(detail.activeAccount)) return { severity: 'high', code: 'ACCOUNT_MISMATCH', detail: { owner: detail.owner, activeAccount: detail.activeAccount } }
-  if (value.severity === 'high' && value.code === 'CHAIN_MISMATCH' && hasOnlyKeys(detail, ['requestedChainId', 'activeChainId']) && Number.isSafeInteger(detail.requestedChainId) && Number(detail.requestedChainId) > 0 && Number.isSafeInteger(detail.activeChainId) && Number(detail.activeChainId) > 0) return { severity: 'high', code: 'CHAIN_MISMATCH', detail: { requestedChainId: Number(detail.requestedChainId), activeChainId: Number(detail.activeChainId) } }
-  if (value.severity === 'medium' && value.code === 'EXPIRED_DEADLINE' && hasOnlyKeys(detail, ['deadline', 'observedAt']) && isDecimal(detail.deadline) && isDecimal(detail.observedAt)) return { severity: 'medium', code: 'EXPIRED_DEADLINE', detail: { deadline: detail.deadline, observedAt: detail.observedAt } }
-  return null
-}
-
-export function parseRiskFindingsRequest(value: unknown): RiskFindingsParseResult {
-  if (!isRecord(value) || !hasOnlyKeys(value, ['findings']) || !Array.isArray(value.findings)) return { ok: false, reason: 'findings 缺失或格式不对' }
-  if (value.findings.length > MAX_RISK_FINDINGS) return { ok: false, reason: `findings 最多允许 ${MAX_RISK_FINDINGS} 条` }
-  const findings: RiskFinding[] = []
-  for (const valueFinding of value.findings) {
-    const finding = parseFinding(valueFinding)
-    if (!finding) return { ok: false, reason: 'finding 风险代码、级别或 detail 不受支持' }
-    findings.push(finding)
-  }
-  return { ok: true, findings }
-}
 
 export function formatDeterministicRiskWarning(findings: readonly RiskFinding[]): string {
   return findings.map((finding) => {
@@ -77,9 +36,4 @@ export function assessPermissionRisk(input: {
   if (input.requestedChainId && input.activeChainId && input.requestedChainId !== input.activeChainId) findings.push({ severity: 'high', code: 'CHAIN_MISMATCH', detail: { requestedChainId: input.requestedChainId, activeChainId: input.activeChainId } })
   if (input.deadline !== undefined && input.observedAt !== undefined && input.observedAt > input.deadline) findings.push({ severity: 'medium', code: 'EXPIRED_DEADLINE', detail: { deadline: input.deadline.toString(), observedAt: input.observedAt.toString() } })
   return findings
-}
-
-export function assessRisk(call: { functionName: string; args: readonly unknown[] }): RiskFinding[] {
-  if (call.functionName === 'approve' && typeof call.args[0] === 'string' && isAddress(call.args[0]) && typeof call.args[1] === 'bigint') return assessPermissionRisk({ spender: call.args[0], amount: call.args[1] })
-  return []
 }

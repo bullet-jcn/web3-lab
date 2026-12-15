@@ -54,15 +54,6 @@
       "minimumEvents": 20,
       "condition": "p95>2000ms",
       "runbook": "docs/OBSERVABILITY.md#http-p95-latency"
-    },
-    {
-      "id": "risk-explanation-degraded",
-      "severity": "warning",
-      "signal": "log:dependency.degraded:dependency=gemini",
-      "windowSeconds": 600,
-      "minimumEvents": 5,
-      "condition": "count>=5",
-      "runbook": "docs/OBSERVABILITY.md#risk-explanation-degraded"
     }
   ]
 }

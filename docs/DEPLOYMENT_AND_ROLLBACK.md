@@ -30,7 +30,7 @@ The following values are mandatory for every deployed release:
 - staging and production independent fallback RPC URLs for every supported chain.
 
 `NEXT_PUBLIC_*` values are compiled into the browser bundle by Next.js. They are public identifiers,
-not server secrets, and changing them requires a new artifact. Database, Redis, auth, Gemini and OTLP
+not server secrets, and changing them requires a new artifact. Database, Redis, auth and OTLP
 credentials are runtime server secrets and must never be supplied as Docker build arguments.
 
 Run the safe configuration check before building or promoting:

@@ -1,6 +1,11 @@
 import { expect, test } from '@playwright/test'
 
 test.describe('release smoke', () => {
+  test('does not expose the retired copilot endpoint', async ({ request }) => {
+    const response = await request.post('/api/risk-copilot', { data: { findings: [] } })
+    expect(response.status()).toBe(404)
+  })
+
   test('serves a non-cacheable liveness response with request evidence', async ({ request }) => {
     const response = await request.get('/api/health/live')
 

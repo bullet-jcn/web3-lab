@@ -90,9 +90,3 @@ Never broaden logs to request bodies to diagnose the incident.
 Use trace spans to split application time from PostgreSQL, Redis and RPC observation. Check saturation
 and timeout budgets before increasing them; longer timeouts can convert a bounded failure into queue
 exhaustion.
-
-### risk-explanation-degraded
-
-Gemini degradation does not erase deterministic findings: users receive the deterministic warning.
-Check quota and provider health. Escalate only if the deterministic risk path or the overall service
-also fails; the AI explanation path must never decide whether a risk exists.

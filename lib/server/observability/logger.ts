@@ -18,7 +18,7 @@ export interface SafeLogInput {
   statusCode?: number
   durationMs?: number
   outcome?: 'success' | 'client_error' | 'server_error' | 'degraded' | 'unhealthy'
-  dependency?: 'postgres' | 'redis' | 'rpc' | 'gemini'
+  dependency?: 'postgres' | 'redis' | 'rpc'
   error?: unknown
   errorDigest?: string
   chainId?: number
