@@ -16,8 +16,9 @@ const CHAIN_CONFIGS = {
   ],
 } as const
 
-// 这个项目目前用测试版，以后想切生产环境，改这一行就够了
+// 只读列表独立于钱包选中的网络。收发仍需单独核对 WRITE_CHAIN。
 const ACTIVE_CHAINS = CHAIN_CONFIGS.testnet
+export type PortfolioChain = (typeof ACTIVE_CHAINS)[number]
 
 type ChainBalanceConfig = (typeof CHAIN_CONFIGS)[keyof typeof CHAIN_CONFIGS][number]
 

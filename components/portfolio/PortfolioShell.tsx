@@ -30,7 +30,7 @@ export function PortfolioShell({ children }: { children: ReactNode }) {
         <div className="px-2"><Brand /></div>
         <div className="mt-7"><PortfolioNav /></div>
         <div className="mt-auto pt-10">
-          <p className="text-xs leading-6 text-muted-foreground">外部钱包 · 非托管<br />Sepolia 测试环境</p>
+          <p className="text-xs leading-6 text-muted-foreground">外部钱包 · 非托管<br />仅限测试网</p>
         </div>
       </aside>
 
@@ -40,7 +40,7 @@ export function PortfolioShell({ children }: { children: ReactNode }) {
             <div className="lg:hidden"><Brand /></div>
             <div className="hidden lg:block">
               <p className="text-sm font-medium">资产工作区</p>
-              <p className="mt-1 text-xs text-muted-foreground">Sepolia 测试环境</p>
+              <p className="mt-1 text-xs text-muted-foreground">Ethereum Sepolia · Base Sepolia</p>
             </div>
             <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2">
               <PortfolioWalletEntry />

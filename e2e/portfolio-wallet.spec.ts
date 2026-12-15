@@ -162,6 +162,16 @@ test('connects, isolates account and chain data, restores after refresh, and nev
   await expect(page.getByRole('button', { name: '管理钱包' })).toBeVisible()
   await expect(page.getByTestId('eth-balance')).toHaveText('2')
   await expect(page.getByTestId('usdc-balance')).toHaveText('12.5')
+  await expect(page.getByTestId('base-eth-balance')).toHaveText('2')
+  await page.getByLabel('筛选资产网络').selectOption('84532')
+  await expect(page.getByTestId('eth-balance')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '收款' })).toHaveCount(0)
+  await page.getByTestId('base-eth-balance').click()
+  await expect(page.getByText('Base Sepolia · 84532')).toBeVisible()
+  await page.getByLabel('筛选资产网络').selectOption('all')
+  await page.getByTestId('usdc-balance').click()
+  await expect(page.getByText(SEPOLIA_USDC_ASSET.address, { exact: true })).toBeVisible()
+  await page.getByTestId('usdc-balance').click()
   incomingBalance = true
   await page.getByRole('button', { name: '刷新资产余额' }).click()
   await expect(page.getByTestId('eth-balance')).toHaveText('3')
@@ -204,7 +214,8 @@ test('connects, isolates account and chain data, restores after refresh, and nev
 
   await page.evaluate(() => (window as unknown as FixtureWindow).__portfolioWallet.setChain('0x1'))
   await expect(page.getByRole('status')).toContainText('Ethereum')
-  await expect(page.getByTestId('eth-balance')).toHaveCount(0)
+  await expect(page.getByTestId('eth-balance')).toHaveText('0')
+  await expect(page.getByRole('button', { name: '收款' })).toHaveCount(0)
   await page.getByRole('button', { name: '切换到 Sepolia', exact: true }).click()
   await expect(page.getByTestId('usdc-balance')).toHaveText('25')
 

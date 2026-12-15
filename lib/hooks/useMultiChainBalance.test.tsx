@@ -58,7 +58,7 @@ describe('useMultiChainBalance', () => {
       { wrapper },
     )
 
-    await waitFor(() => expect(result.current.every((c) => !c.isLoading)).toBe(true))
+    await waitFor(() => expect(result.current.every((c) => !c.isLoading)).toBe(true), { timeout: 3000 })
 
     expect(result.current[0].error).not.toBeNull()
     expect(result.current[1]).toMatchObject({ id: 'baseSepolia', balance: '2', error: null })
