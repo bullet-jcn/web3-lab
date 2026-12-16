@@ -1,6 +1,6 @@
 import { getSession } from '@/lib/auth/session'
 import { NextResponse } from 'next/server'
-import { observeRoute } from '@/lib/server/observability/route'
+import { backendRoute } from '@/lib/server/backendRoute'
 
 async function readSession(): Promise<Response> {
   try {
@@ -11,7 +11,7 @@ async function readSession(): Promise<Response> {
   }
 }
 
-export const GET = observeRoute(
+export const GET = backendRoute(
   { route: '/api/auth/session', method: 'GET' },
   readSession,
 )

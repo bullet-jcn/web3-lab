@@ -5,7 +5,27 @@ that a cloud environment exists merely because the repository can build an image
 needs a protected environment, an immutable artifact, successful probes, smoke evidence, alert
 delivery evidence, and an operator record.
 
-## Environment isolation
+## V1 Portfolio on Vercel
+
+For a Git deployment with `VERCEL_ENV=preview` or `production`, leave `BACKEND_STORAGE_MODE`,
+`DATABASE_URL` and `REDIS_URL` unset to run Portfolio alone. In this mode the old account,
+SIWE and watchlist endpoints return 404 before accessing cookies. Check for external consumers
+before promoting. Do not set `BACKEND_STORAGE_MODE=disabled`. This is a report value only.
+
+- Enable [Vercel system variables](https://vercel.com/docs/environment-variables/system-environment-variables).
+  The release comes from `VERCEL_GIT_COMMIT_SHA`. The Next deployment ID defaults to that SHA
+  unless the platform provides its own ID.
+- Set `NEXT_PUBLIC_ALCHEMY_API_KEY` for both targets. Set `APP_ORIGIN` to the canonical HTTPS
+  origin in Production. Preview defaults to its own `VERCEL_URL`.
+- After deploying, check `/api/health/live`, `/api/health/rpc` and `/api/health/ready`.
+  Check the returned release SHA and status. Postgres and Redis should show `not_required`.
+  A degraded RPC can still return 200. Verify transfer history separately because the RPC
+  probe reads block numbers only.
+
+The protected GitHub release gate and the following full-backend contract still require
+explicit storage, contact, fallback and observability configuration.
+
+## Full backend environment isolation
 
 | Environment | Purpose | Data and secrets | Promotion rule |
 | --- | --- | --- | --- |

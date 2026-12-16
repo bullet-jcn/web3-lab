@@ -5,7 +5,7 @@ import { WATCHLIST_COOKIE_NAME } from '@/lib/auth/watchlist'
 import { readJsonBody } from '@/lib/http/json'
 import { ACCOUNT_DELETION_CONFIRMATION } from '@/lib/accountDeletion'
 import { getBackendDataLifecycleRepository } from '@/lib/server/backendServices'
-import { observeRoute } from '@/lib/server/observability/route'
+import { backendRoute } from '@/lib/server/backendRoute'
 import { readBackendStorageMode } from '@/lib/server/storageMode'
 import { cookies } from 'next/headers'
 import { NextResponse } from 'next/server'
@@ -58,7 +58,7 @@ async function deleteAccount(request: Request): Promise<Response> {
   })
 }
 
-export const DELETE = observeRoute(
+export const DELETE = backendRoute(
   { route: '/api/account', method: 'DELETE', dependency: 'postgres' },
   deleteAccount,
 )

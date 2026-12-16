@@ -61,7 +61,7 @@ function errorType(error: unknown): string {
 }
 
 function environment(): StructuredLogRecord['environment'] {
-  const deployedEnvironment = process.env.DEPLOYMENT_ENVIRONMENT
+  const deployedEnvironment = process.env.DEPLOYMENT_ENVIRONMENT ?? process.env.VERCEL_ENV
   if (
     deployedEnvironment === 'local'
     || deployedEnvironment === 'preview'
@@ -96,7 +96,7 @@ export function buildStructuredLog(
     event: input.event,
   }
 
-  const safeReleaseId = boundedToken(process.env.RELEASE_ID, 64)
+  const safeReleaseId = boundedToken(process.env.RELEASE_ID ?? process.env.VERCEL_GIT_COMMIT_SHA, 64)
   if (safeReleaseId) record.release_id = safeReleaseId
 
   const safeTraceId = boundedToken(traceId, 32)

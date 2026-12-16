@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { getBackendSessionService } from '@/lib/server/backendServices'
 import { readBackendStorageMode } from '@/lib/server/storageMode'
-import { observeRoute } from '@/lib/server/observability/route'
+import { backendRoute } from '@/lib/server/backendRoute'
 
 async function logout(request: Request): Promise<Response> {
     const originError = enforceSameOrigin(request)
@@ -26,7 +26,7 @@ async function logout(request: Request): Promise<Response> {
     return NextResponse.json({ ok: true })
 }
 
-export const POST = observeRoute(
+export const POST = backendRoute(
     { route: '/api/auth/logout', method: 'POST' },
     logout,
 )

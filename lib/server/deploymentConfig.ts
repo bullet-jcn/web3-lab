@@ -1,5 +1,5 @@
 export type DeploymentEnvironment = 'local' | 'preview' | 'staging' | 'production'
-export type DeploymentStorageMode = 'legacy-cookie' | 'postgres'
+export type DeploymentStorageMode = 'legacy-cookie' | 'postgres' | 'disabled'
 export type ObservabilityDelivery = 'platform' | 'otlp'
 
 export interface DeploymentConfig {
@@ -147,9 +147,39 @@ function readObservabilityDelivery(env: Record<string, string | undefined>): Obs
   return value
 }
 
+// V1 在 Vercel 默认只提供钱包产品。显式选择后端模式时仍执行完整的服务端校验。
+export function isVercelPortfolio(env: Record<string, string | undefined> = process.env) {
+  return env.NODE_ENV === 'production'
+    && (env.VERCEL_ENV === 'production' || env.VERCEL_ENV === 'preview')
+    && env.BACKEND_STORAGE_MODE === undefined
+}
+
 export function readDeploymentConfig(
   env: Record<string, string | undefined> = process.env,
 ): DeploymentConfig {
+  if (isVercelPortfolio(env)) {
+    if (env.DATABASE_URL || env.REDIS_URL) {
+      throw new Error('Configured persistence requires an explicit BACKEND_STORAGE_MODE')
+    }
+    const environment = readEnvironment(env.VERCEL_ENV, env.NODE_ENV)
+    const releaseId = readReleaseId(env.VERCEL_GIT_COMMIT_SHA, environment)
+    if ((env.DEPLOYMENT_ENVIRONMENT && env.DEPLOYMENT_ENVIRONMENT !== environment)
+      || (env.RELEASE_ID && env.RELEASE_ID !== releaseId)) {
+      throw new Error('Deployment identity conflicts with Vercel Git deployment')
+    }
+    const previewOrigin = environment === 'preview' && env.VERCEL_URL
+      ? `https://${env.VERCEL_URL}`
+      : undefined
+    requirePublicIdentifier('NEXT_PUBLIC_ALCHEMY_API_KEY', env.NEXT_PUBLIC_ALCHEMY_API_KEY)
+    return {
+      environment,
+      releaseId,
+      appOrigin: readOrigin(env.APP_ORIGIN ?? previewOrigin, environment),
+      nextDeploymentId: env.NEXT_DEPLOYMENT_ID || releaseId,
+      storageMode: 'disabled',
+    }
+  }
+
   const environment = readEnvironment(env.DEPLOYMENT_ENVIRONMENT, env.NODE_ENV)
   if (DEPLOYED_ENVIRONMENTS.has(environment) && env.NODE_ENV !== 'production') {
     throw new Error('Deployed environments require NODE_ENV=production')
@@ -180,12 +210,12 @@ export function assertReleasePreflight(
   if (config.environment === 'local') {
     throw new Error('Release preflight cannot target the local environment')
   }
-  if (config.storageMode !== 'postgres' && !options.allowLegacyCookieRollback) {
+  if (config.storageMode === 'legacy-cookie' && !options.allowLegacyCookieRollback) {
     throw new Error('Release requires BACKEND_STORAGE_MODE=postgres')
   }
 
   requirePublicIdentifier('NEXT_PUBLIC_ALCHEMY_API_KEY', env.NEXT_PUBLIC_ALCHEMY_API_KEY)
-  requirePublicContact(env)
+  if (config.storageMode !== 'disabled') requirePublicContact(env)
 
   let independentRpcFallbacks = 0
   for (const name of FALLBACK_RPC_ENV_NAMES) {
@@ -196,7 +226,8 @@ export function assertReleasePreflight(
     }
   }
   if (
-    (config.environment === 'staging' || config.environment === 'production')
+    config.storageMode !== 'disabled'
+    && (config.environment === 'staging' || config.environment === 'production')
     && independentRpcFallbacks !== FALLBACK_RPC_ENV_NAMES.length
   ) {
     throw new Error('Staging and production require an independent RPC fallback for every supported chain')
@@ -204,7 +235,9 @@ export function assertReleasePreflight(
 
   return {
     ...config,
-    observabilityDelivery: readObservabilityDelivery(env),
+    observabilityDelivery: config.storageMode === 'disabled' && !env.OBSERVABILITY_DELIVERY
+      ? 'platform'
+      : readObservabilityDelivery(env),
     independentRpcFallbacks,
   }
 }

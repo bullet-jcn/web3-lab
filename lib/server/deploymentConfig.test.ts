@@ -58,6 +58,51 @@ describe('deployment configuration', () => {
   })
 })
 
+describe('Vercel portfolio without account services', () => {
+  const production = {
+    NODE_ENV: 'production',
+    VERCEL_ENV: 'production',
+    VERCEL_GIT_COMMIT_SHA: releaseId,
+    APP_ORIGIN: 'https://portfolio.example.com',
+    NEXT_PUBLIC_ALCHEMY_API_KEY: 'public-identifier',
+  }
+
+  it('uses Git metadata and requires no legacy credentials', () => {
+    expect(assertReleasePreflight(production)).toMatchObject({
+      environment: 'production', releaseId, nextDeploymentId: releaseId,
+      storageMode: 'disabled', observabilityDelivery: 'platform',
+    })
+  })
+
+  it('uses the deployment hostname for Preview and respects the platform deployment ID', () => {
+    expect(readDeploymentConfig({
+      ...production, VERCEL_ENV: 'preview', APP_ORIGIN: undefined,
+      VERCEL_URL: 'preview.example.com', NEXT_DEPLOYMENT_ID: 'dpl_example',
+    })).toMatchObject({
+      environment: 'preview', appOrigin: 'https://preview.example.com',
+      nextDeploymentId: 'dpl_example', releaseId,
+    })
+  })
+
+  it.each([
+    { APP_ORIGIN: '', VERCEL_URL: 'preview.example.com' },
+    { APP_ORIGIN: undefined, VERCEL_URL: 'preview.example.com' },
+    { VERCEL_GIT_COMMIT_SHA: 'not-a-commit' },
+    { NEXT_PUBLIC_ALCHEMY_API_KEY: '' },
+    { DATABASE_URL: 'postgres://example.com' },
+    { REDIS_URL: 'redis://example.com' },
+    { DEPLOYMENT_ENVIRONMENT: 'local' },
+    { RELEASE_ID: 'b'.repeat(40) },
+  ])('rejects missing or contradictory settings', (override) => {
+    expect(() => readDeploymentConfig({ ...production, ...override })).toThrow()
+  })
+
+  it('keeps full backend requirements when storage is explicitly enabled', () => {
+    expect(() => readDeploymentConfig({ ...production, BACKEND_STORAGE_MODE: 'postgres' }))
+      .toThrow('DEPLOYMENT_ENVIRONMENT is required')
+  })
+})
+
 describe('release preflight', () => {
   it('requires all supported-chain fallbacks in staging and production', () => {
     expect(() => assertReleasePreflight(deployedEnvironment({

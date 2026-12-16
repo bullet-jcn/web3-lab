@@ -3,7 +3,7 @@ import { getBackendNonceService } from '@/lib/server/backendServices'
 import { readBackendStorageMode } from '@/lib/server/storageMode'
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
-import { observeRoute } from '@/lib/server/observability/route'
+import { backendRoute } from '@/lib/server/backendRoute'
 
 async function issueNonce(): Promise<Response> {
     const mode = readBackendStorageMode()
@@ -34,7 +34,7 @@ async function issueNonce(): Promise<Response> {
     return NextResponse.json({ nonce })
 }
 
-export const GET = observeRoute(
+export const GET = backendRoute(
     { route: '/api/auth/nonce', method: 'GET' },
     issueNonce,
 )

@@ -1,7 +1,35 @@
 import { describe, expect, it, vi } from 'vitest'
 import { probeServiceReadiness } from './serviceHealth'
+import { readDeploymentConfig } from './deploymentConfig'
 
 describe('service readiness', () => {
+  it.each(['healthy', 'degraded', 'unhealthy'] as const)('keeps RPC %s visible in V1', async (status) => {
+    const persistence = vi.fn()
+    const report = await probeServiceReadiness({
+      deploymentConfig: () => readDeploymentConfig({
+        NODE_ENV: 'production',
+        VERCEL_ENV: 'production',
+        VERCEL_GIT_COMMIT_SHA: 'a'.repeat(40),
+        APP_ORIGIN: 'https://portfolio.example.com',
+        NEXT_PUBLIC_ALCHEMY_API_KEY: 'public-identifier',
+      }),
+      databaseCheck: persistence,
+      redisCheck: persistence,
+      rpcCheck: async () => status,
+    })
+    expect(report).toMatchObject({
+      status,
+      storageMode: 'disabled',
+      checks: [
+        { id: 'postgres', status: 'not_required' },
+        { id: 'redis', status: 'not_required' },
+        { id: 'rpc', status },
+      ],
+    })
+    expect(persistence).not.toHaveBeenCalled()
+    expect(JSON.stringify(report)).not.toContain('public-identifier')
+  })
+
   it('requires PostgreSQL and Redis in postgres mode', async () => {
     const databaseCheck = vi.fn().mockResolvedValue(undefined)
     const redisCheck = vi.fn().mockResolvedValue(undefined)
