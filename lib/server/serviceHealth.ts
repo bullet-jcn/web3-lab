@@ -5,6 +5,7 @@ import {
   readDeploymentConfig,
   type DeploymentConfig,
   type DeploymentEnvironment,
+  type DeploymentStorageMode,
 } from '@/lib/server/deploymentConfig'
 import { readBackendStorageMode, type BackendStorageMode } from '@/lib/server/storageMode'
 
@@ -22,7 +23,7 @@ export interface ServiceReadinessReport {
   checkedAt: string
   environment?: DeploymentEnvironment
   releaseId?: string
-  storageMode?: BackendStorageMode
+  storageMode?: DeploymentStorageMode
   timeoutMs: number
   checks: ServiceCheck[]
 }
@@ -102,7 +103,7 @@ export async function probeServiceReadiness(
   const now = options.now ?? performance.now.bind(performance)
   const checkedAt = (options.checkedAt ?? new Date()).toISOString()
 
-  let storageMode: BackendStorageMode
+  let storageMode: DeploymentStorageMode
   let deployment: DeploymentConfig | undefined
   try {
     if (options.deploymentConfig || !options.storageMode) {

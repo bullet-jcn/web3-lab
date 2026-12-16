@@ -13,7 +13,7 @@ import { cookies } from 'next/headers'
 import { NextResponse } from 'next/server'
 import { getBackendWatchlistRepository } from '@/lib/server/backendServices'
 import { readBackendStorageMode } from '@/lib/server/storageMode'
-import { observeRoute } from '@/lib/server/observability/route'
+import { backendRoute } from '@/lib/server/backendRoute'
 
 const MAX_WATCHLIST_SIZE = 20
 
@@ -176,17 +176,17 @@ async function removeWatchlistEntry(request: Request): Promise<Response> {
   return NextResponse.json({ addresses: result.addresses })
 }
 
-export const GET = observeRoute(
+export const GET = backendRoute(
   { route: '/api/watchlist', method: 'GET' },
   readWatchlist,
 )
 
-export const POST = observeRoute(
+export const POST = backendRoute(
   { route: '/api/watchlist', method: 'POST' },
   addWatchlistEntry,
 )
 
-export const DELETE = observeRoute(
+export const DELETE = backendRoute(
   { route: '/api/watchlist', method: 'DELETE' },
   removeWatchlistEntry,
 )

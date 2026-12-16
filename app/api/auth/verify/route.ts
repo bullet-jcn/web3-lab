@@ -7,7 +7,7 @@ import { cookies } from 'next/headers'
 import { NextResponse } from 'next/server'
 import { getBackendNonceService, getBackendSessionService } from '@/lib/server/backendServices'
 import { readBackendStorageMode } from '@/lib/server/storageMode'
-import { observeRoute } from '@/lib/server/observability/route'
+import { backendRoute } from '@/lib/server/backendRoute'
 
 async function verifySession(request: Request): Promise<Response> {
   const originError = enforceSameOrigin(request)
@@ -70,7 +70,7 @@ async function verifySession(request: Request): Promise<Response> {
   }
 }
 
-export const POST = observeRoute(
+export const POST = backendRoute(
   { route: '/api/auth/verify', method: 'POST' },
   verifySession,
 )
