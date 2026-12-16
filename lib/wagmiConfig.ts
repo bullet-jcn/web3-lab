@@ -1,14 +1,18 @@
-import { http, createConfig } from 'wagmi'
+import { createConfig } from 'wagmi'
 import { mainnet, sepolia } from 'wagmi/chains'
-import { injected } from 'wagmi/connectors'
-import { rpcUrls } from './rpc'
+import { injected } from 'wagmi/connectors/injected'
+import { WALLET_CHAINS } from './chains'
+import { createRpcTransport, getRpcProviders } from './rpc'
 
+// 连接状态保存在这份 config 的共享 store 中，各处 useConnection 订阅同一份状态。
+// 未自定义 storage 时，Wagmi 在浏览器用 localStorage 保存恢复线索，不保存私钥。
 export const config = createConfig({
-  chains: [sepolia, mainnet],
+  chains: WALLET_CHAINS,
   connectors: [injected()],
   transports: {
-    [sepolia.id]: http(rpcUrls.sepolia),
-    [mainnet.id]: http(rpcUrls.mainnet),
+    [sepolia.id]: createRpcTransport(getRpcProviders(sepolia.id)),
+    [mainnet.id]: createRpcTransport(getRpcProviders(mainnet.id)),
   },
+  // 先完成服务端首屏渲染，再由浏览器恢复状态；不代表服务端能连接用户的钱包。
   ssr: true,
 })

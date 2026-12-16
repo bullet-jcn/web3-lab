@@ -15,8 +15,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "web3-lab",
-  description: "SIWE login, EIP-5792 atomic batch transfers, and multi-chain balances built with wagmi/viem.",
+  title: "Bullet Portfolio",
+  description: "连接外部钱包，核对账户、网络与支持资产余额的非托管 EVM 工作区。",
 };
 
 export default function RootLayout({
@@ -26,10 +26,11 @@ export default function RootLayout({
 }>) {
   return (
     <html
-      lang="en"
+      lang="zh-CN"
+      suppressHydrationWarning
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col">
+      <body className="min-h-full flex flex-col selection:bg-emerald-300/20 selection:text-emerald-100">
         <Providers>
           {children}
         </Providers>

@@ -1,26 +1,22 @@
 import { useQueries } from '@tanstack/react-query'
 import { formatEther, type Address } from 'viem'
-import { ACTIVE_CHAINS, type ChainBalanceConfig } from '@/lib/chains'
-
-export interface ChainBalance {
-  id: string
-  name: string
-  chainId: number
-  balance: string | null
-  isLoading: boolean
-  error: string | null
-}
+import { ACTIVE_CHAINS, type PortfolioChain } from '@/lib/chains'
 
 export function useMultiChainBalance(
   address: Address | undefined,
-  chains: readonly ChainBalanceConfig[] = ACTIVE_CHAINS,
-): ChainBalance[] {
+  chains: readonly PortfolioChain[] = ACTIVE_CHAINS,
+) {
   const results = useQueries({
     queries: chains.map((chain) => ({
-      queryKey: ['balance', chain.id, address] as const,
-      queryFn: () => chain.client.getBalance({ address: address as Address }),
+      queryKey: ['portfolio-native', chain.chainId, address?.toLowerCase()] as const,
+      queryFn: () => {
+        if (!address) throw new Error('账户未连接')
+        return chain.client.getBalance({ address })
+      },
       enabled: !!address,
-      select: formatEther
+      staleTime: 10_000,
+      retry: 1,
+      select: formatEther,
     })),
   })
 
@@ -30,7 +26,10 @@ export function useMultiChainBalance(
       id: chain.id,
       name: chain.name,
       chainId: chain.chainId,
-      balance: result.data ?? null,
+      balance: result.isError ? null : result.data ?? null,
+      isFetching: result.isFetching,
+      isError: result.isError,
+      refetch: result.refetch,
       isLoading: result.isLoading,
       error: result.error ? '读取余额失败，请稍后重试' : null,
     }
