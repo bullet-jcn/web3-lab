@@ -13,8 +13,9 @@ SIWE and watchlist endpoints return 404 before accessing cookies. Check for exte
 before promoting. Do not set `BACKEND_STORAGE_MODE=disabled`. This is a report value only.
 
 - Enable [Vercel system variables](https://vercel.com/docs/environment-variables/system-environment-variables).
-  The release comes from `VERCEL_GIT_COMMIT_SHA`. The Next deployment ID defaults to that SHA
-  unless the platform provides its own ID.
+  Keep the full `VERCEL_GIT_COMMIT_SHA` for release evidence. Let Vercel assign the deployment
+  ID for each build, including redeploys of the same commit. Leave `NEXT_DEPLOYMENT_ID` unset
+  in Vercel project settings.
 - Set `NEXT_PUBLIC_ALCHEMY_API_KEY` for both targets. Set `APP_ORIGIN` to the canonical HTTPS
   origin in Production. Preview defaults to its own `VERCEL_URL`.
 - After deploying, check `/api/health/live`, `/api/health/rpc` and `/api/health/ready`.

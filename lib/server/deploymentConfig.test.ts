@@ -67,9 +67,9 @@ describe('Vercel portfolio without account services', () => {
     NEXT_PUBLIC_ALCHEMY_API_KEY: 'public-identifier',
   }
 
-  it('uses Git metadata and requires no legacy credentials', () => {
+  it('keeps the full Git SHA for release evidence without inventing a deployment ID', () => {
     expect(assertReleasePreflight(production)).toMatchObject({
-      environment: 'production', releaseId, nextDeploymentId: releaseId,
+      environment: 'production', releaseId, nextDeploymentId: undefined,
       storageMode: 'disabled', observabilityDelivery: 'platform',
     })
   })

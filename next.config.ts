@@ -21,7 +21,6 @@ const nextConfig: NextConfig = {
   output: 'standalone',
   // 16.4.6 的独立 React 调试通道可能在关闭后继续写入；改走常规 RSC 调试数据，保留热更新。
   experimental: { reactDebugChannel: false },
-  deploymentId: process.env.NEXT_DEPLOYMENT_ID || process.env.VERCEL_GIT_COMMIT_SHA,
   async headers() {
     return [{ source: '/:path*', headers: [...securityHeaders] }]
   },

@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest'
 import nextConfig, { createSecurityHeaders, securityHeaders } from './next.config'
 import { getRpcConnectSources } from './lib/rpc'
 
+it('leaves deployment IDs to the build platform so the same commit can be redeployed', () => {
+  expect(nextConfig).not.toHaveProperty('deploymentId')
+})
+
 describe('security headers', () => {
   it('applies the security baseline to every route', async () => {
     const configured = await nextConfig.headers?.()

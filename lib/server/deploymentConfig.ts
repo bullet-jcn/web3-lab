@@ -175,7 +175,7 @@ export function readDeploymentConfig(
       environment,
       releaseId,
       appOrigin: readOrigin(env.APP_ORIGIN ?? previewOrigin, environment),
-      nextDeploymentId: env.NEXT_DEPLOYMENT_ID || releaseId,
+      nextDeploymentId: env.NEXT_DEPLOYMENT_ID || undefined,
       storageMode: 'disabled',
     }
   }
