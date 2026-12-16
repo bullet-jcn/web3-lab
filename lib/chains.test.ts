@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { mainnet, sepolia } from 'viem/chains'
-import { getTransactionExplorerUrl, isWriteChain, WALLET_CHAINS, WRITE_CHAIN } from './chains'
+import { baseSepolia, mainnet, sepolia } from 'viem/chains'
+import { ACTIVE_CHAINS, getTransactionExplorerUrl, WALLET_CHAINS, WRITE_CHAIN } from './chains'
 
 const transactionHash = `0x${'ab'.repeat(32)}` as const
 
@@ -9,11 +9,10 @@ describe('chain registry', () => {
     expect(WALLET_CHAINS.map((chain) => chain.id)).toEqual([sepolia.id, mainnet.id])
   })
 
-  it('keeps production write actions on the explicit testnet chain', () => {
+  it('allows writes only on Sepolia while also showing Base Sepolia balances', () => {
     expect(WRITE_CHAIN.id).toBe(sepolia.id)
-    expect(isWriteChain(sepolia.id)).toBe(true)
-    expect(isWriteChain(mainnet.id)).toBe(false)
-    expect(isWriteChain(undefined)).toBe(false)
+    expect(ACTIVE_CHAINS.map(chain => chain.chainId)).toEqual([sepolia.id, baseSepolia.id])
+    expect(ACTIVE_CHAINS.filter(chain => chain.writeEnabled).map(chain => chain.chainId)).toEqual([WRITE_CHAIN.id])
   })
 
   it('builds transaction evidence links from the active chain registry', () => {

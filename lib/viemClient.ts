@@ -1,5 +1,5 @@
 import { createPublicClient } from 'viem'
-import { sepolia, baseSepolia, mainnet, base } from 'viem/chains'
+import { sepolia, baseSepolia, mainnet } from 'viem/chains'
 import { createRpcTransport, getRpcProviders } from './rpc'
 
 // Ethereum Sepolia
@@ -14,14 +14,8 @@ export const baseSepoliaClient = createPublicClient({
   transport: createRpcTransport(getRpcProviders(baseSepolia.id)),
 })
 
-// Ethereum Mainnet
+// 旧版 SIWE 接口仍需要主网客户端验证签名。
 export const mainnetClient = createPublicClient({
   chain: mainnet,
   transport: createRpcTransport(getRpcProviders(mainnet.id)),
-})
-
-// Base Mainnet
-export const baseClient = createPublicClient({
-  chain: base,
-  transport: createRpcTransport(getRpcProviders(base.id)),
 })

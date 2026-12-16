@@ -1,5 +1,15 @@
 # Bullet Portfolio migration checkpoint
 
+## V1 cleanup (2026-12-16)
+
+The current UI keeps balances, transfers, receiving and activity. The approval and Permit2 panels,
+calldata and typed-data inspectors, SIWE sign-in and cloud watchlist UI are gone. Their last source
+snapshot is `d24df3a`. The account, auth and watchlist API routes remain available.
+
+Removed 29 unused source files and 22 test files, including the separate browser data cleanup test.
+Transfer recovery still uses `lib/transferOperationStorage.ts` and its existing storage key.
+The older inventories below describe previous revisions.
+
 ## v1 review candidate (2026-12-15)
 
 The current branch descends from main at `9ef611c`. Keep main unchanged until review.

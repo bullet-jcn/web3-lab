@@ -4,6 +4,14 @@
 
 ## 当前目标
 
+2026-12-16 · V1 学习只跟随下面三条路径。旧版授权、Permit2、签名分析、SIWE 登录与收藏面板已移除，后端接口仍保留。旧课程里的文件以提交 `d24df3a` 为准。
+
+| 要理解的问题 | 当前入口 | 继续跟踪 |
+| --- | --- | --- |
+| 余额来自哪条链？ | [PortfolioBalances](../components/portfolio/PortfolioBalances.tsx) | [链配置](../lib/chains.ts) 和 [资产登记](../lib/assetRegistry.ts) |
+| 发送后刷新怎样恢复？ | [TransferPanel](../components/portfolio/TransferPanel.tsx) | [提交与追踪](../lib/hooks/useTransferOperation.ts) → [本地记录](../lib/transferOperationStorage.ts) → [回执核验](../lib/transferReceipt.ts) |
+| 为什么能看到别人转入的币？ | [PortfolioActivity](../components/portfolio/PortfolioActivity.tsx) | [链上转账索引](../lib/portfolioActivity.ts) |
+
 2026-12-15 · v1.0 候选版本进入 PR 审核。功能范围已实现，暂不启动 v2。以
 [当前开发文档](BULLET_PORTFOLIO_DEVELOPMENT.md#8-一次一个模块的开发与学习) 为准。
 复盘重点是钱包当前网络与只读网络的区别、历史索引与本地提交记录的区别、单边查询失败与零记录的区别。

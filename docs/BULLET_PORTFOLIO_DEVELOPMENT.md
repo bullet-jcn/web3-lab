@@ -33,7 +33,7 @@ Swap、K 线与实时行情留给同一项目的后续版本。独立授权管�
 | 版本标记 | `checkpoint/wallet-workbench` 指向 `d2119f6`；package.json 为 0.1.0 | 原型恢复点，不是正式发布 Tag |
 | 默认入口 | `/` 重定向 `/portfolio` | 移除旧工作台挂载与跳转 |
 | 当前产品路由 | `/portfolio`、`/portfolio/send`、`/portfolio/activity` | ETH 与登记 USDC 共用发送和追踪流程，历史独立读取 |
-| 最近本地验证 | 2026-12-15 干净安装后 482 项 Vitest、5 项 Chromium E2E、类型检查、ESLint 和 Webpack 构建通过 | 两项数据库与 Redis 集成测试跳过，浏览器使用受控钱包与 RPC |
+| 最近本地验证 | 2026-12-16 干净安装后 360 项 Vitest、5 项 Chromium E2E、类型检查、ESLint 和 Webpack 构建通过 | 本地跳过两项数据库与 Redis 集成测试，浏览器使用受控钱包与 RPC |
 | 发布检查 | 已有 CI 与发布门禁 | 交付时以候选版本的运行结果为准 |
 | 真实钱包证据 | 记录尚缺完整的 Sepolia 发送、回执与刷新恢复链路 | 钱包短验收补齐 |
 
@@ -92,7 +92,7 @@ P1 曾验证三个占位页面。P2 删除占位子路径，后续逐步接通 S
 `app/api/**/route.ts` 是已有后端接口。`api` 是本项目的路径约定；Route Handler 可以放在
 app 的其他路径下，通过导出的 GET/POST 等处理 HTTP 请求。`page.tsx` 单数表示页面入口。
 
-已有 HTTP 接口保留，但当前新版不调用：
+旧版登录和收藏界面已移除。以下接口仍可通过 HTTP 访问，V1 页面不调用它们。
 
 | 接口 | 用途 | 约束 |
 | --- | --- | --- |
@@ -100,6 +100,8 @@ app 的其他路径下，通过导出的 GET/POST 等处理 HTTP 请求。`page.
 | POST /api/auth/verify | 验签、创建 Session | Origin、domain、URI、nonce、时间、链、签名校验 |
 | GET /api/auth/session | 当前后端身份 | 不缓存私有响应；故障不伪装成未登录 |
 | POST /api/auth/logout | 注销 Session | 与断开钱包是独立动作 |
+| GET、POST、DELETE /api/watchlist | 读取和维护收藏 | 依赖后端会话 |
+| DELETE /api/account | 删除账户数据 | 需要登录和明确确认 |
 
 普通余额查询和转账不要求 SIWE。当前账户入口只管理钱包连接，不放登录面板。
 数据库、Redis、Cookie secret 及后端限流属于 Server 责任；钱包签名仍由外部钱包执行。

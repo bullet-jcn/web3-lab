@@ -1,10 +1,10 @@
 import { useQueries } from '@tanstack/react-query'
 import { formatEther, type Address } from 'viem'
-import { ACTIVE_CHAINS, type ChainBalanceConfig } from '@/lib/chains'
+import { ACTIVE_CHAINS, type PortfolioChain } from '@/lib/chains'
 
 export function useMultiChainBalance(
   address: Address | undefined,
-  chains: readonly ChainBalanceConfig[] = ACTIVE_CHAINS,
+  chains: readonly PortfolioChain[] = ACTIVE_CHAINS,
 ) {
   const results = useQueries({
     queries: chains.map((chain) => ({

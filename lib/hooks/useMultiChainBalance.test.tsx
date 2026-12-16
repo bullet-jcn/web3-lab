@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { useMultiChainBalance } from './useMultiChainBalance'
-import type { ChainBalanceConfig } from '@/lib/chains'
+import type { PortfolioChain } from '@/lib/chains'
 
 function wrapper({ children }: { children: ReactNode }) {
   const queryClient = new QueryClient({
@@ -12,14 +12,14 @@ function wrapper({ children }: { children: ReactNode }) {
   return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
 }
 
-function fakeChain(overrides: Partial<ChainBalanceConfig> = {}): ChainBalanceConfig {
+function fakeChain(overrides: Partial<PortfolioChain> = {}): PortfolioChain {
   return {
     id: 'sepolia',
     name: 'Ethereum Sepolia',
     chainId: 11155111,
     client: { getBalance: vi.fn().mockResolvedValue(BigInt(1000000000000000000)) } as never,
     ...overrides,
-  } as ChainBalanceConfig
+  } as PortfolioChain
 }
 
 describe('useMultiChainBalance', () => {
