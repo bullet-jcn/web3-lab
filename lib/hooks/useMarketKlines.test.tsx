@@ -2,10 +2,11 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { MarketInterval, MarketSymbol } from '@/lib/marketConfig'
 import { useMarketKlines } from './useMarketKlines'
 
-function marketPage(client: QueryClient) {
-  return renderHook(useMarketKlines, {
+function marketPage(client: QueryClient, symbol: MarketSymbol = 'ETHUSDT', interval: MarketInterval = '1m') {
+  return renderHook(() => useMarketKlines(symbol, interval), {
     wrapper: ({ children }: { children: ReactNode }) =>
       <QueryClientProvider client={client}>{children}</QueryClientProvider>,
   })
@@ -176,4 +177,43 @@ it('补齐快照仍有缺口时保留原图，继续推送不触发请求风暴�
   act(() => page.result.current.retry())
   await waitFor(() => expect(page.result.current.data?.at(-1)?.close).toBe(3012))
   expect(page.result.current.streamStatus).toBe('live')
+})
+
+it('快速从 ETH 切换到 BTC 再切回，已取消的 HTTP 和旧订阅回调都不能改写新缓存', async () => {
+  const slow = Promise.withResolvers<Response>()
+  const btc = (await snapshot().json()).map((row: unknown[]) =>
+    [row[0], '90000', '90020', '89990', '90000', ...row.slice(5)])
+  const fetch = vi.fn<typeof globalThis.fetch>()
+    .mockReturnValueOnce(slow.promise)
+    .mockResolvedValueOnce(Response.json(btc))
+    .mockResolvedValueOnce(snapshot())
+  vi.stubGlobal('fetch', fetch)
+  const client = new QueryClient()
+  const eth = marketPage(client)
+  const oldSocket = Socket.latest
+  const oldHandler = oldSocket.onmessage
+  eth.unmount()
+  expect(fetch.mock.calls[0][1]?.signal?.aborted).toBe(true)
+  expect(oldSocket.close).toHaveBeenCalledOnce()
+  const bitcoin = marketPage(client, 'BTCUSDT')
+  await waitFor(() => expect(bitcoin.result.current.data?.at(-1)?.close).toBe(90000))
+  act(() => Socket.latest.push(minute, 3019))
+  expect(bitcoin.result.current.streamStatus).toBe('snapshot')
+  bitcoin.unmount()
+
+  const again = marketPage(client)
+  expect(again.result.current.data).toBeUndefined()
+  await waitFor(() => expect(again.result.current.data?.at(-1)?.close).toBe(3000))
+  act(() => Socket.latest.push(minute, 3010))
+  await waitFor(() => expect(again.result.current.data?.at(-1)?.close).toBe(3010))
+  await act(async () => {
+    oldSocket.onmessage = oldHandler
+    oldSocket.push(minute, 3019, 90, minute + 6000)
+    slow.resolve(Response.json(btc))
+  })
+  expect(client.getQueryData(['market-klines', 'binance', 'ETHUSDT', '1m', 60])).toEqual(again.result.current.data)
+  expect(again.result.current.data?.at(-1)?.close).toBe(3010)
+  expect(fetch).toHaveBeenCalledTimes(3)
+  again.unmount()
+  client.clear()
 })

@@ -97,6 +97,54 @@ test.describe('release smoke', () => {
     await expect(page.getByText('3,005.00', { exact: true })).toBeVisible()
   })
 
+  test('keeps the ticker on period changes and isolates candles by pair and period', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 760 })
+    const streams: string[] = []
+    const requests: string[] = []
+    await page.routeWebSocket('wss://data-stream.binance.vision/ws/*', socket => {
+      streams.push(new URL(socket.url()).pathname.slice(4))
+    })
+    await page.route('https://data-api.binance.vision/api/v3/ticker/24hr?*', route => {
+      const symbol = new URL(route.request().url()).searchParams.get('symbol')
+      const price = symbol === 'BTCUSDT' ? '90000' : '3000'
+      return route.fulfill({ json: { symbol, lastPrice: price, priceChangePercent: '0', highPrice: price,
+        lowPrice: price, volume: '150', closeTime: Date.now() } })
+    })
+    await page.route('https://data-api.binance.vision/api/v3/klines?*', route => {
+      const params = new URL(route.request().url()).searchParams
+      const symbol = params.get('symbol')
+      const interval = params.get('interval')
+      requests.push(`${symbol}:${interval}`)
+      const duration = interval === '5m' ? 300_000 : 60_000
+      const price = symbol === 'BTCUSDT' ? '90005' : interval === '5m' ? '3005' : '3001'
+      const end = Math.floor(Date.now() / duration) * duration
+      const json = Array.from({ length: 60 }, (_, i) => {
+        const t = end - (59 - i) * duration
+        return [t, price, price, price, price, '10', t + duration - 1, '0', 2]
+      })
+      return route.fulfill({ json })
+    })
+    await page.goto('/portfolio/markets')
+    await expect(page.getByText('收 3,001.00')).toBeVisible()
+    await page.getByRole('button', { name: '5m', exact: true }).click()
+    await expect(page.getByText('收 3,005.00')).toBeVisible()
+    await expect(page.getByText('近 5 小时走势')).toBeVisible()
+    await expect.poll(() => streams).toContain('ethusdt@kline_5m')
+    expect(streams.filter(stream => stream.endsWith('@ticker'))).toEqual(['ethusdt@ticker'])
+
+    const pair = page.getByRole('combobox', { name: '交易对' })
+    await pair.selectOption('BTCUSDT')
+    await expect(page.getByText('24h 成交量 (BTC)')).toBeVisible()
+    await expect(page.getByText('收 90,005.00')).toBeVisible()
+    await expect(page.getByRole('button', { name: '5m', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await expect.poll(() => streams).toContain('btcusdt@kline_5m')
+    await expect.poll(() => streams).toContain('btcusdt@ticker')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
+    await pair.selectOption('ETHUSDT')
+    await expect(page.getByText('收 3,005.00')).toBeVisible()
+    expect(requests).toEqual(['ETHUSDT:1m', 'ETHUSDT:5m', 'BTCUSDT:5m'])
+  })
+
   test('distinguishes unavailable candles from an empty snapshot without hiding the ticker', async ({ page }) => {
     await page.routeWebSocket('wss://data-stream.binance.vision/ws/ethusdt@kline_1m', () => {})
     await page.routeWebSocket('wss://data-stream.binance.vision/ws/ethusdt@ticker', () => {})

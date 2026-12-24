@@ -1,5 +1,6 @@
+import { intervalMs, type MarketInterval, type MarketSymbol } from './marketConfig'
+
 export const KLINE_LIMIT = 60
-const MINUTE = 60_000
 
 export type Candle = {
   openTime: number
@@ -21,12 +22,12 @@ function decimal(value: unknown) {
 }
 
 // Binance 按位置返回字段。业务层统一保留毫秒，OHLC 仅用于展示，不用于交易计算。
-function parseCandle(row: unknown): Candle {
+function parseCandle(row: unknown, duration: number): Candle {
   if (!Array.isArray(row)) throw new Error('K 线格式异常')
   const [openTime, o, h, l, c, v, closeTime, , tradeCount] = row
   const [open, high, low, close, volume] = [o, h, l, c, v].map(decimal)
-  if (!Number.isSafeInteger(openTime) || openTime <= 0 || openTime % MINUTE !== 0
-    || closeTime !== openTime + MINUTE - 1 || !Number.isFinite(new Date(closeTime).getTime())
+  if (!Number.isSafeInteger(openTime) || openTime <= 0 || openTime % duration !== 0
+    || closeTime !== openTime + duration - 1 || !Number.isFinite(new Date(closeTime).getTime())
     || !Number.isSafeInteger(tradeCount) || tradeCount < 0
     || ![open, high, low, close, volume].every(Number.isFinite)
     || low <= 0 || low > Math.min(open, close) || high < Math.max(open, close)) {
@@ -35,28 +36,29 @@ function parseCandle(row: unknown): Candle {
   return { openTime, open, high, low, close, volume, tradeCount }
 }
 
-// 不能把缺分钟、重复或乱序的快照画成连续的一小时走势。
-export function parseKlines(raw: unknown): Candle[] {
+// 不能把缺根、重复或乱序的快照画成连续走势。
+export function parseKlines(raw: unknown, interval: MarketInterval): Candle[] {
   if (!Array.isArray(raw)) throw new Error('K 线格式异常')
   if (raw.length === 0) return []
-  if (raw.length !== KLINE_LIMIT) throw new Error('一小时数据不完整')
-  const candles = raw.map(parseCandle)
-  if (candles.some((bar, i) => i > 0 && bar.openTime - candles[i - 1].openTime !== MINUTE)) {
+  if (raw.length !== KLINE_LIMIT) throw new Error('K 线数据不完整')
+  const duration = intervalMs(interval)
+  const candles = raw.map(row => parseCandle(row, duration))
+  if (candles.some((bar, i) => i > 0 && bar.openTime - candles[i - 1].openTime !== duration)) {
     throw new Error('K 线时间不连续')
   }
   return candles
 }
 
-export async function fetchKlines(signal: AbortSignal) {
+export async function fetchKlines(symbol: MarketSymbol, interval: MarketInterval, signal: AbortSignal) {
   const response = await fetch(
-    `https://data-api.binance.vision/api/v3/klines?symbol=ETHUSDT&interval=1m&limit=${KLINE_LIMIT}`,
+    `https://data-api.binance.vision/api/v3/klines?symbol=${symbol}&interval=${interval}&limit=${KLINE_LIMIT}`,
     { signal: AbortSignal.any([signal, AbortSignal.timeout(8_000)]), cache: 'no-store', credentials: 'omit' },
   )
   if (!response.ok) throw new Error('无法获取 K 线')
-  return parseKlines(await response.json())
+  return parseKlines(await response.json(), interval)
 }
 
-// 快照可能比推送晚到。按分钟和累计成交笔数判断进度，不能按价格大小判断新旧。
+// 快照可能比推送晚到。按开盘时间和累计成交笔数判断进度，不能按价格大小判断新旧。
 export function mergeSnapshot(cached: Candle[] = [], snapshot: Candle[]) {
   const last = cached.at(-1)
   if (!last) return snapshot
@@ -71,8 +73,8 @@ export function mergeSnapshot(cached: Candle[] = [], snapshot: Candle[]) {
   return snapshot
 }
 
-// 推送是整根分钟线，替换时无需累加成交量。上一根未确认收盘就跨分钟，必须重新取快照。
-export function mergePush(candles: Candle[], next: LiveCandle): Candle[] | 'gap' | 'ignore' {
+// 推送是整根 K 线，替换时无需累加成交量。上一根未确认收盘就跨到下一根，必须重新取快照。
+export function mergePush(candles: Candle[], next: LiveCandle, interval: MarketInterval): Candle[] | 'gap' | 'ignore' {
   const last = candles.at(-1)
   if (!last) return 'gap'
   if (next.openTime < last.openTime) return 'ignore'
@@ -81,17 +83,17 @@ export function mergePush(candles: Candle[], next: LiveCandle): Candle[] | 'gap'
       || next.eventTime <= (last.eventTime ?? 0)) return 'ignore'
     return [...candles.slice(0, -1), next]
   }
-  if (!last.closed || next.openTime !== last.openTime + MINUTE) return 'gap'
+  if (!last.closed || next.openTime !== last.openTime + intervalMs(interval)) return 'gap'
   return [...candles.slice(1), next]
 }
 
 // 将币对、周期和时间不匹配的消息拦在入口，坏消息不能维持「实时」状态。
-export function parseKlineEvent(message: string): LiveCandle | null {
+export function parseKlineEvent(message: string, symbol: MarketSymbol, interval: MarketInterval): LiveCandle | null {
   try {
     const { e, s, E, k } = JSON.parse(message)
-    if (e !== 'kline' || s !== 'ETHUSDT' || k?.s !== s || k.i !== '1m'
+    if (e !== 'kline' || s !== symbol || k?.s !== s || k.i !== interval
       || !Number.isSafeInteger(E) || typeof k.x !== 'boolean') return null
-    const bar = parseCandle([k.t, k.o, k.h, k.l, k.c, k.v, k.T, k.q, k.n])
+    const bar = parseCandle([k.t, k.o, k.h, k.l, k.c, k.v, k.T, k.q, k.n], intervalMs(interval))
     if (E < bar.openTime || E > k.T + 10_000 || (k.x && E < k.T)) return null
     return { ...bar, closed: k.x, eventTime: E }
   } catch {

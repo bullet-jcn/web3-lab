@@ -1,24 +1,28 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import type { MarketInterval, MarketSymbol } from '@/lib/marketConfig'
 import {
   fetchKlines, KLINE_LIMIT, mergePush, mergeSnapshot, parseKlineEvent,
   type Candle, type LiveCandle,
 } from '@/lib/marketKlines'
 
-const key = ['market-klines', 'binance', 'ETHUSDT', '1m', KLINE_LIMIT] as const
+function klineKey(symbol: MarketSymbol, interval: MarketInterval) {
+  return ['market-klines', 'binance', symbol, interval, KLINE_LIMIT] as const
+}
+
 const STALE_MS = 10_000
 type StreamStatus = 'snapshot' | 'live' | 'interrupted' | 'recovering' | 'failed'
 
-export function useMarketKlines() {
+export function useMarketKlines(symbol: MarketSymbol, interval: MarketInterval) {
   const client = useQueryClient()
   const [status, setStatus] = useState<StreamStatus>('snapshot')
   const retry = useRef<() => void>(undefined)
   const query = useQuery({
-    queryKey: key,
-    queryFn: async ({ signal }) => {
-      const snapshot = await fetchKlines(signal)
+    queryKey: klineKey(symbol, interval),
+    queryFn: async ({ signal, queryKey }) => {
+      const snapshot = await fetchKlines(symbol, interval, signal)
       // 等响应回来再读缓存。请求发出后，WebSocket 可能已经推进了末根。
-      return mergeSnapshot(client.getQueryData<Candle[]>(key), snapshot)
+      return mergeSnapshot(client.getQueryData<Candle[]>(queryKey), snapshot)
     },
     staleTime: 30_000,
     refetchOnWindowFocus: false,
@@ -27,6 +31,8 @@ export function useMarketKlines() {
   const { refetch } = query
 
   useEffect(() => {
+    // 每轮订阅捕获自己的缓存键，旧请求即使晚到也不能覆盖新交易对或新周期。
+    const key = klineKey(symbol, interval)
     let stop: () => void
     let failures = 0
 
@@ -63,7 +69,7 @@ export function useMarketKlines() {
         const cached = client.getQueryData<Candle[]>(key)
         let candles = cached ?? []
         for (const bar of updates) {
-          const next = mergePush(candles, bar)
+          const next = mergePush(candles, bar, interval)
           if (next === 'gap') return false
           if (next !== 'ignore') candles = next
         }
@@ -73,7 +79,7 @@ export function useMarketKlines() {
         return true
       }
 
-      // 首次加载复用在途请求。断线后即使只过去几秒，也要重新核对上一分钟的收盘结果。
+      // 首次加载复用在途请求。断线后即使只过去几秒，也要重新核对上一根的收盘结果。
       async function recover() {
         syncing = true
         setStatus('recovering')
@@ -91,11 +97,11 @@ export function useMarketKlines() {
 
       timer = setTimeout(disconnect, STALE_MS)
       try {
-        socket = new WebSocket('wss://data-stream.binance.vision/ws/ethusdt@kline_1m')
+        socket = new WebSocket(`wss://data-stream.binance.vision/ws/${symbol.toLowerCase()}@kline_${interval}`)
         socket.onerror = socket.onclose = disconnect
         socket.onmessage = ({ data }) => {
           if (stopped) return
-          const bar = parseKlineEvent(data)
+          const bar = parseKlineEvent(data, symbol, interval)
           if (!bar || bar.eventTime <= lastEvent || Math.abs(Date.now() - bar.eventTime) > STALE_MS) return
           lastEvent = bar.eventTime
           failures = 0
@@ -103,9 +109,9 @@ export function useMarketKlines() {
           timer = setTimeout(disconnect, STALE_MS)
           if (!needsSnapshot && apply([bar])) return
           needsSnapshot = true
-          // 只暂存本分钟最新帧和跨分钟时的收盘帧，慢请求期间不堆积消息。
+          // 只暂存当前 K 线最新帧和上一根的收盘帧，慢请求期间不堆积消息。
           if (pending.at(-1)?.openTime === bar.openTime) {
-            if (mergePush(pending, bar) === 'ignore') return
+            if (mergePush(pending, bar, interval) === 'ignore') return
             pending.pop()
           }
           pending = [...pending.slice(-1), bar]
@@ -129,7 +135,7 @@ export function useMarketKlines() {
 
     connect(false)
     return () => stop()
-  }, [client, refetch])
+  }, [client, refetch, symbol, interval])
 
   return { ...query, streamStatus: status, retry: () => retry.current?.() }
 }

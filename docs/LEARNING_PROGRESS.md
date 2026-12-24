@@ -4,11 +4,17 @@
 
 ## 当前目标
 
+V2 · [M1-C 交易对和周期切换](MARKETS.md#m1-c--交易对与周期切换) 已本地完成。复盘 [React key](../components/portfolio/MarketView.tsx)、[Query Key 与订阅清理](../lib/hooks/useMarketKlines.ts) 和 [ETH → BTC → ETH 竞态测试](../lib/hooks/useMarketKlines.test.tsx)。只切周期时，顶部 24 小时摘要连接不变。取消请求减少浪费，校验归属防止旧响应覆盖新页面。
+
+本地 410 项单元和组件测试通过，2 项后端集成跳过，8 项 Chromium 测试通过。真实行情核对 8 种组合，检查桌面、360px 深色布局和小时线跨日刻度。Lint、类型检查、Webpack 生产构建通过，原有 viem/Ox 告警保留。Turbopack 构建仍因 PostCSS 端口权限失败。M1 待 PR、CI 和 Preview 验收。下一模块为 M2 持仓与估值，先评审再动工。BFF 留到第二轮强化。
+
+## M1-B2 记录
+
 V2 · [M1-B2 实时 K 线](MARKETS.md) 已在本地完成，仍限 ETH/USDT 一分钟线。先看 [3010 与 3000 的竞态测试](../lib/hooks/useMarketKlines.test.tsx)，再读 [mergeSnapshot 和 mergePush](../lib/marketKlines.ts)、[apply 和 recover](../lib/hooks/useMarketKlines.ts)、[图表增量绘制](../components/portfolio/MarketChart.tsx)。重点复述同一份 Query 缓存为什么能保留最新行情，以及为什么恢复连接后必须再核对数据。
 
 真实 Binance 行情在本地 Chromium 跨过 15:29 至 15:30，观察到收盘帧及下一分钟开高低收。快速切回时旧连接异步关闭、缓存复用，图表先显示快照再恢复实时。360px 无横向溢出。断线、漏帧、乱序和旧快照晚到用受控测试验证。Lint、类型检查、Webpack 生产构建、406 项单元及组件测试、7 项浏览器测试通过，2 项后端集成跳过。原有 viem/Ox 构建警告仍在。默认 Turbopack 构建在 PostCSS 绑定本地端口时被拒绝，待 CI 验证。
 
-已初步复盘 M1-B2。下一步为 [M1-C 交易对和周期切换](MARKETS.md#m1-c--交易对与周期切换)，先评审设计，等用户确认后动工。M1 验收后直接进入 M2 持仓与估值。BFF 实战推迟到第二轮强化，届时再对比 Next.js Route Handler 代理快照和浏览器直连的缓存、超时、限流和实测延迟。
+已初步复盘 M1-B2。BFF 实战推迟到第二轮强化，届时再对比 Next.js Route Handler 代理快照和浏览器直连的缓存、超时、限流和实测延迟。
 
 ## M1-B1 记录
 

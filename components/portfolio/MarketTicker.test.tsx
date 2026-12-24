@@ -43,7 +43,7 @@ afterEach(() => {
 })
 
 it('先展示快照，收到正确交易对的完整推送后才标记实时', async () => {
-  render(<MarketTicker />)
+  render(<MarketTicker symbol="ETHUSDT" />)
   expect(screen.getByRole('status')).toHaveTextContent('正在获取行情')
   await act(async () => {})
   expect(screen.getByText('3,000.00')).toBeVisible()
@@ -69,7 +69,7 @@ it('先展示快照，收到正确交易对的完整推送后才标记实时', a
 it('晚到的快照和乱序推送不会导致行情倒退', async () => {
   const pending = Promise.withResolvers<Response>()
   request.mockReturnValueOnce(pending.promise)
-  render(<MarketTicker />)
+  render(<MarketTicker symbol="ETHUSDT" />)
   act(() => Socket.instances[0].sendFrame(push))
   await act(async () => pending.resolve(Response.json(snapshot)))
   act(() => Socket.instances[0].sendFrame({ ...push, c: '2999', C: now }))
@@ -78,7 +78,7 @@ it('晚到的快照和乱序推送不会导致行情倒退', async () => {
 })
 
 it('相同价格的新窗口会续期，重复旧窗口不会掩盖停滞，重连保留原值', async () => {
-  render(<MarketTicker />)
+  render(<MarketTicker symbol="ETHUSDT" />)
   const socket = Socket.instances[0]
   act(() => socket.sendFrame(push))
   act(() => {
@@ -104,7 +104,7 @@ it('相同价格的新窗口会续期，重复旧窗口不会掩盖停滞，重�
 it('断线重连不会反复取消慢快照，也不会把快照当成实时行情', async () => {
   const pending = Promise.withResolvers<Response>()
   request.mockReturnValueOnce(pending.promise)
-  render(<MarketTicker />)
+  render(<MarketTicker symbol="ETHUSDT" />)
   act(() => {
     Socket.instances[0].onclose?.()
     vi.advanceTimersByTime(1500)
@@ -118,7 +118,7 @@ it('断线重连不会反复取消慢快照，也不会把快照当成实时行�
 
 it('快照无效时仍可通过实时订阅恢复', async () => {
   request.mockResolvedValueOnce(Response.json({ ...snapshot, symbol: 'BTCUSDT' }))
-  render(<MarketTicker />)
+  render(<MarketTicker symbol="ETHUSDT" />)
   await act(async () => {})
   expect(screen.queryByText('3,000.00')).toBeNull()
   act(() => Socket.instances[0].sendFrame(push))
@@ -127,7 +127,7 @@ it('快照无效时仍可通过实时订阅恢复', async () => {
 
 it('首次获取失败不显示零，手动重试取消旧重连任务，快照本身不能恢复实时标识', async () => {
   request.mockResolvedValueOnce(new Response(null, { status: 503 }))
-  render(<MarketTicker />)
+  render(<MarketTicker symbol="ETHUSDT" />)
   const socket = Socket.instances[0]
   const lateMessage = socket.onmessage
   const lateClose = socket.onclose
@@ -150,7 +150,7 @@ it('首次获取失败不显示零，手动重试取消旧重连任务，快照�
 })
 
 it('Strict Mode 和页面卸载会清理请求、旧订阅和重连定时器', async () => {
-  const { unmount } = render(<StrictMode><MarketTicker /></StrictMode>)
+  const { unmount } = render(<StrictMode><MarketTicker symbol="ETHUSDT" /></StrictMode>)
   const [old, current] = Socket.instances
   expect(old.close).toHaveBeenCalledOnce()
   expect(request.mock.calls[0][1]?.signal?.aborted).toBe(true)
