@@ -4,6 +4,32 @@
 
 ## 当前目标
 
+V2 · [M1-B2 实时 K 线](MARKETS.md) 已在本地完成，仍限 ETH/USDT 一分钟线。先看 [3010 与 3000 的竞态测试](../lib/hooks/useMarketKlines.test.tsx)，再读 [mergeSnapshot 和 mergePush](../lib/marketKlines.ts)、[apply 和 recover](../lib/hooks/useMarketKlines.ts)、[图表增量绘制](../components/portfolio/MarketChart.tsx)。重点复述同一份 Query 缓存为什么能保留最新行情，以及为什么恢复连接后必须再核对数据。
+
+真实 Binance 行情在本地 Chromium 跨过 15:29 至 15:30，观察到收盘帧及下一分钟开高低收。快速切回时旧连接异步关闭、缓存复用，图表先显示快照再恢复实时。360px 无横向溢出。断线、漏帧、乱序和旧快照晚到用受控测试验证。Lint、类型检查、Webpack 生产构建、406 项单元及组件测试、7 项浏览器测试通过，2 项后端集成跳过。原有 viem/Ox 构建警告仍在。默认 Turbopack 构建在 PostCSS 绑定本地端口时被拒绝，待 CI 验证。
+
+已初步复盘 M1-B2。下一步为 [M1-C 交易对和周期切换](MARKETS.md#m1-c--交易对与周期切换)，先评审设计，等用户确认后动工。M1 验收后直接进入 M2 持仓与估值。BFF 实战推迟到第二轮强化，届时再对比 Next.js Route Handler 代理快照和浏览器直连的缓存、超时、限流和实测延迟。
+
+## M1-B1 记录
+
+V2 · [M1-B1 历史 K 线](MARKETS.md) 已在本地完成。复盘顺序为 [60 根分钟线的校验](../lib/marketKlines.ts) → [Query 缓存与取消](../lib/hooks/useMarketKlines.ts) → [图表实例、主题和数据更新](../components/portfolio/MarketChart.tsx)。观察移动光标、切换主题和刷新快照分别改变了什么。上方实时价格与下方历史快照独立，末根可能还未收盘。
+
+本地 Chromium 已核对 Binance 真实响应的首根、末根和中间一根的时间与开高低收，检查了 360px 布局、主题切换与离页清理。Lint、类型检查、Webpack 生产构建和 7 项浏览器测试通过，398 项单元及组件测试通过，2 项后端集成跳过。Webpack 仍有原有 viem/Ox 警告。默认 Turbopack 构建受本机端口权限限制，待 CI 验证。
+
+## M1-A 记录
+
+V2 · [M1-A ETH 行情摘要](MARKETS.md) 已在 `feat/markets-eth-ticker` 实现。先看 [useMarketTicker](../lib/hooks/useMarketTicker.ts) 的快照与推送竞态、断线与清理，再看 [7 个组件测试](../components/portfolio/MarketTicker.test.tsx)。真实 Binance 快照及推送在本地 Chromium 验证通过，离开行情页后连接关闭。Lint、类型检查、384 项测试和 6 项浏览器测试通过，2 项后端集成跳过。Webpack 生产构建通过，Turbopack 受本机端口权限限制，待 CI 验证。
+
+已复盘 M1-A 并评审 M1-B 单周期 K 线。订单簿不阻塞 V2。每次动工前先说明范围，等用户明确说“开始写吧”再修改。
+
+## V2 启动记录
+
+2026-12-19 · [M1-A 行情设计草案](MARKETS.md)。已讲市场成交价与交易对。分支 `feat/markets-eth-ticker` 仅有导航、页面入口和 CSP 调整，缺少 MarketTicker，暂未完成构建。开发暂停。后续每个模块先记录需求、UI/UX、前端、后端与存储决策及验收，再实现。下一步讲清行情来源与 DEX 执行的区别，再讨论行情更新方式。
+
+2026-12-17 · [V1 已发布](https://github.com/bullet-jcn/web3-lab/releases/tag/v1.0.0)，验收提交 `a668c42`。[V2 路线图](V2_ROADMAP.md) 已整理，尚未开发。下一次从 ETH 行情详情的用户场景、价格来源和断线展示开始讨论。每个模块保留一道来自实际业务的短代码题。
+
+## V1 历史记录
+
 2026-12-16 · V1 学习只跟随下面三条路径。旧版授权、Permit2、签名分析、SIWE 登录与收藏面板已移除，后端接口仍保留。旧课程里的文件以提交 `d24df3a` 为准。
 
 | 要理解的问题 | 当前入口 | 继续跟踪 |

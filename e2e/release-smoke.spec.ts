@@ -31,6 +31,93 @@ test.describe('release smoke', () => {
     await expect(selector.getByRole('button', { name: /连接 浏览器扩展钱包/ })).toBeVisible()
   })
 
+  test('opens a public market snapshot and receives a live price without connecting a wallet', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 760 })
+    const start = Date.now()
+    const minute = Math.floor(start / 60_000) * 60_000
+    const candles = Array.from({ length: 60 }, (_, i) => {
+      const t = minute - (59 - i) * 60_000
+      return [t, '3000', '3100', '2900', String(3000 + i), '120', t + 59_999, '360000', 15, '60', '180000', '0']
+    })
+    await page.route('https://data-api.binance.vision/api/v3/klines?*', route => route.fulfill({ json: candles }))
+    await page.route('https://data-api.binance.vision/api/v3/ticker/24hr?symbol=ETHUSDT', route =>
+      route.fulfill({ json: {
+        symbol: 'ETHUSDT', lastPrice: '3000', priceChangePercent: '1.25', highPrice: '3100',
+        lowPrice: '2900', volume: '120000', closeTime: start,
+      } }))
+    const connected = Promise.withResolvers<() => void>()
+    const kline = Promise.withResolvers<() => void>()
+    await page.routeWebSocket('wss://data-stream.binance.vision/ws/ethusdt@kline_1m', socket => {
+      kline.resolve(() => socket.send(JSON.stringify({
+        e: 'kline', s: 'ETHUSDT', E: start,
+        k: { s: 'ETHUSDT', i: '1m', t: minute, T: minute + 59_999, x: false,
+          o: '3000', h: '3100', l: '2900', c: '3062', n: 17, v: '125' },
+      })))
+    })
+    await page.routeWebSocket('wss://data-stream.binance.vision/ws/ethusdt@ticker', socket => {
+      connected.resolve(() => socket.send(JSON.stringify({
+        e: '24hrTicker', s: 'ETHUSDT', c: '3005', P: '1.5', h: '3100', l: '2900', v: '120001', C: Date.now(),
+      })))
+    })
+    await page.goto('/portfolio')
+    await page.getByRole('link', { name: '行情' }).click()
+    await expect(page.getByText('行情快照')).toBeVisible()
+    await expect(page.getByText('3,000.00', { exact: true })).toBeVisible()
+    const push = await connected.promise
+    push()
+    await expect(page.getByText('实时更新')).toBeVisible()
+    await expect(page.getByText('3,005.00', { exact: true })).toBeVisible()
+    const chart = page.getByRole('slider', { name: '按分钟查看 ETH 价格' })
+    await expect(chart.locator('canvas').first()).toBeVisible()
+    await expect(page.getByText('收 3,059.00')).toBeVisible()
+    await chart.press('ArrowLeft')
+    await expect(page.getByText('收 3,058.00')).toBeVisible()
+    await chart.press('Home')
+    await expect(page.getByText('收 3,000.00')).toBeVisible()
+    await chart.hover()
+    await expect(chart).toHaveAttribute('aria-valuenow', /^(2|3|4)\d$/)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
+
+    // 刷新失败仍保留已验证的图表，不能把缺失的时段补为零或影响实时摘要。
+    await page.route('https://data-api.binance.vision/api/v3/klines?*', route =>
+      route.fulfill({ json: candles.slice(1) }))
+    await page.getByRole('button', { name: '刷新快照' }).click()
+    await expect(page.getByText(/刷新失败，保留上次快照/)).toBeVisible()
+    await expect(chart.locator('canvas').first()).toBeVisible()
+    await expect(page.getByText('实时更新')).toBeVisible()
+
+    // 键盘正在查看历史分钟时，实时更新不应强制把光标挪回最右端。
+    await chart.press('Home')
+    const pushCandle = await kline.promise
+    pushCandle()
+    await expect(page.getByText(/K 线实时更新/)).toBeVisible()
+    await expect(page.getByText('收 3,000.00')).toBeVisible()
+    await chart.press('End')
+    await expect(page.getByText('收 3,062.00')).toBeVisible()
+    await expect(page.getByText('3,005.00', { exact: true })).toBeVisible()
+  })
+
+  test('distinguishes unavailable candles from an empty snapshot without hiding the ticker', async ({ page }) => {
+    await page.routeWebSocket('wss://data-stream.binance.vision/ws/ethusdt@kline_1m', () => {})
+    await page.routeWebSocket('wss://data-stream.binance.vision/ws/ethusdt@ticker', () => {})
+    await page.route('https://data-api.binance.vision/api/v3/ticker/24hr?*', route =>
+      route.fulfill({ json: {
+        symbol: 'ETHUSDT', lastPrice: '3000', priceChangePercent: '1.25', highPrice: '3100',
+        lowPrice: '2900', volume: '120000', closeTime: Date.now(),
+      } }))
+    const klines = 'https://data-api.binance.vision/api/v3/klines?*'
+    await page.route(klines, route => route.fulfill({ status: 503, body: '' }))
+    await page.goto('/portfolio/markets')
+    const plot = page.getByRole('region', { name: '近 1 小时走势' })
+    await expect(plot.getByText('K 线暂不可用')).toBeVisible()
+    await expect(page.getByText('3,000.00', { exact: true })).toBeVisible()
+
+    await page.route(klines, route => route.fulfill({ json: [] }))
+    await plot.getByRole('button', { name: '重试' }).click()
+    await expect(plot.getByText('暂无 K 线数据')).toBeVisible()
+    await expect(plot.locator('canvas')).toHaveCount(0)
+  })
+
   test('publishes navigable risk and support boundaries', async ({ page }) => {
     await page.goto('/')
 

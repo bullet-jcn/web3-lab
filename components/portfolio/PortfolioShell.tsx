@@ -30,7 +30,7 @@ export function PortfolioShell({ children }: { children: ReactNode }) {
         <div className="px-2"><Brand /></div>
         <div className="mt-7"><PortfolioNav /></div>
         <div className="mt-auto pt-10">
-          <p className="text-xs leading-6 text-muted-foreground">外部钱包 · 非托管<br />仅限测试网</p>
+          <p className="text-xs leading-6 text-muted-foreground">外部钱包 · 非托管<br />收发仅限测试网</p>
         </div>
       </aside>
 

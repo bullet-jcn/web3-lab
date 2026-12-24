@@ -1,0 +1,135 @@
+import { useEffect, useRef, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  fetchKlines, KLINE_LIMIT, mergePush, mergeSnapshot, parseKlineEvent,
+  type Candle, type LiveCandle,
+} from '@/lib/marketKlines'
+
+const key = ['market-klines', 'binance', 'ETHUSDT', '1m', KLINE_LIMIT] as const
+const STALE_MS = 10_000
+type StreamStatus = 'snapshot' | 'live' | 'interrupted' | 'recovering' | 'failed'
+
+export function useMarketKlines() {
+  const client = useQueryClient()
+  const [status, setStatus] = useState<StreamStatus>('snapshot')
+  const retry = useRef<() => void>(undefined)
+  const query = useQuery({
+    queryKey: key,
+    queryFn: async ({ signal }) => {
+      const snapshot = await fetchKlines(signal)
+      // 等响应回来再读缓存。请求发出后，WebSocket 可能已经推进了末根。
+      return mergeSnapshot(client.getQueryData<Candle[]>(key), snapshot)
+    },
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
+    retry: 1,
+  })
+  const { refetch } = query
+
+  useEffect(() => {
+    let stop: () => void
+    let failures = 0
+
+    function connect(reconnecting: boolean) {
+      let socket: WebSocket | undefined
+      let stopped = false
+      let timer: ReturnType<typeof setTimeout>
+      let lastEvent = 0
+      let needsSnapshot = reconnecting
+      let syncing = false
+      let retryAfter = 0
+      let pending: LiveCandle[] = []
+
+      stop = () => {
+        stopped = true
+        clearTimeout(timer)
+        if (socket) {
+          socket.onmessage = socket.onerror = socket.onclose = null
+          socket.close()
+        }
+      }
+
+      function disconnect() {
+        if (stopped) return
+        stop()
+        setStatus('interrupted')
+        const delay = Math.min(30_000, 1000 * 2 ** failures + Math.random() * 500)
+        failures++
+        timer = setTimeout(() => connect(true), delay)
+      }
+
+      // 只把连续的 60 根写回同一个 Query，导航回来也能读到上次推送的价格。
+      function apply(updates: LiveCandle[]) {
+        const cached = client.getQueryData<Candle[]>(key)
+        let candles = cached ?? []
+        for (const bar of updates) {
+          const next = mergePush(candles, bar)
+          if (next === 'gap') return false
+          if (next !== 'ignore') candles = next
+        }
+        if (candles !== cached && candles.length) client.setQueryData(key, candles)
+        if (candles.at(-1)?.eventTime === lastEvent) setStatus('live')
+        else if (needsSnapshot) setStatus('snapshot')
+        return true
+      }
+
+      // 首次加载复用在途请求。断线后即使只过去几秒，也要重新核对上一分钟的收盘结果。
+      async function recover() {
+        syncing = true
+        setStatus('recovering')
+        const result = await refetch({ cancelRefetch: false })
+        if (stopped) return
+        syncing = false
+        if (result.isError || !apply(pending)) {
+          retryAfter = Date.now() + STALE_MS
+          setStatus('failed')
+          return
+        }
+        needsSnapshot = false
+        pending = []
+      }
+
+      timer = setTimeout(disconnect, STALE_MS)
+      try {
+        socket = new WebSocket('wss://data-stream.binance.vision/ws/ethusdt@kline_1m')
+        socket.onerror = socket.onclose = disconnect
+        socket.onmessage = ({ data }) => {
+          if (stopped) return
+          const bar = parseKlineEvent(data)
+          if (!bar || bar.eventTime <= lastEvent || Math.abs(Date.now() - bar.eventTime) > STALE_MS) return
+          lastEvent = bar.eventTime
+          failures = 0
+          clearTimeout(timer)
+          timer = setTimeout(disconnect, STALE_MS)
+          if (!needsSnapshot && apply([bar])) return
+          needsSnapshot = true
+          // 只暂存本分钟最新帧和跨分钟时的收盘帧，慢请求期间不堆积消息。
+          if (pending.at(-1)?.openTime === bar.openTime) {
+            if (mergePush(pending, bar) === 'ignore') return
+            pending.pop()
+          }
+          pending = [...pending.slice(-1), bar]
+          if (!syncing && Date.now() >= retryAfter) void recover()
+        }
+      } catch {
+        disconnect()
+      }
+
+      retry.current = () => {
+        if (stopped) {
+          stop()
+          connect(true)
+        } else if (needsSnapshot && !syncing) {
+          void recover()
+          return
+        }
+        void refetch({ cancelRefetch: false })
+      }
+    }
+
+    connect(false)
+    return () => stop()
+  }, [client, refetch])
+
+  return { ...query, streamStatus: status, retry: () => retry.current?.() }
+}
